@@ -119,6 +119,9 @@ public class FixConfig {
     /** Crucible 传送门区块加载死锁修复。 */
     public static boolean cruciblePortalFix = true;
 
+    /** 沉浸整理与 VendingMachine 团队钱包字段兼容修复。 */
+    public static boolean bogoSorterTeamWalletFix = true;
+
     public static void load(File file) {
         if (file == null) return;
         Configuration cfg = new Configuration(file);
@@ -341,6 +344,13 @@ public class FixConfig {
                     "Set destination.findingSpawnPoint=true during Crucible's transferPlayerToDimension "
                             + "to prevent Hodgepodge's EntityGuard from blocking chunk loads needed by "
                             + "portal search. Only effective when Hodgepodge's preventEntityChunkLoading is enabled.");
+
+            bogoSorterTeamWalletFix = cfg.getBoolean(
+                    "bogoSorterTeamWalletFix",
+                    "bogosorter",
+                    bogoSorterTeamWalletFix,
+                    "Fix NoSuchFieldError in BogoSorter VendingMachineCompat.canUseTeamWallet when "
+                            + "VendingMachine 0.4.105+ renamed VMConfig$TeamSettings.soloTeam to allowSoloTeamWallet.");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 读取配置失败，全部使用默认值", t);
         } finally {

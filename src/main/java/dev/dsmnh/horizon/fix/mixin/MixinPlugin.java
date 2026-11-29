@@ -105,6 +105,11 @@ public class MixinPlugin implements IMixinConfigPlugin {
         } else if (FixConfig.cruciblePortalFix) {
             LOG.info("[HorizonFix] 未检测到 Bukkit/Crucible，传送门修复不加载");
         }
+        if (FixConfig.bogoSorterTeamWalletFix
+                && isModPresent("bogosorter", "com.cleanroommc.bogosorter.compat.VendingMachineCompat")
+                && isModPresent("vendingmachine", "com.cubefury.vendingmachine.VMConfig$TeamSettings")) {
+            result.add("MixinBogoSorterVendingMachine");
+        }
         LOG.info("[HorizonFix] 适配 mixin 已启用 {} 项：{}", result.size(), result);
         return result;
     }
