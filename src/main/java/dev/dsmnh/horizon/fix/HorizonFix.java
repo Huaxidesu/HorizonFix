@@ -24,6 +24,7 @@ import dev.dsmnh.horizon.fix.grave.GraveRecovery;
 import dev.dsmnh.horizon.fix.grave.GraveTracker;
 import dev.dsmnh.horizon.fix.keepalive.CommandHorizonFix;
 import dev.dsmnh.horizon.fix.keepalive.StallKeepAlive;
+import dev.dsmnh.horizon.fix.opis.OpisBroadcastService;
 import dev.dsmnh.horizon.fix.snapshot.DeathSnapshotGuard;
 import dev.dsmnh.horizon.fix.world.CascadeWorldgenDiagnostic;
 import dev.dsmnh.horizon.fix.wr.WrNpeHandler;
@@ -96,6 +97,15 @@ public class HorizonFix {
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 主线程停顿保活启动失败，该功能不生效", t);
         }
+        if (!FixConfig.opisBroadcastEnabled && !FixConfig.opisOnDemandEnabled) {
+            LOG.info("[HorizonFix] Opis 播报与按需采集均已关闭");
+            return;
+        }
+        try {
+            OpisBroadcastService.start();
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] Opis 播报与按需采集启动失败，Opis 维持原有行为", t);
+        }
     }
 
     @Mod.EventHandler
@@ -104,6 +114,11 @@ public class HorizonFix {
             StallKeepAlive.stop();
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 主线程停顿保活停止时出现异常", t);
+        }
+        try {
+            OpisBroadcastService.stop();
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] Opis 播报与按需采集停止时出现异常", t);
         }
     }
 
@@ -232,11 +247,13 @@ public class HorizonFix {
         }
     }
 
-    /** 注册 {@code /horizonfix}；停顿模拟子命令由配置决定是否可用。 */
+    /**
+     * 注册 {@code /horizonfix}。
+     *
+     * <p>命令本身始终注册：{@code opis} 子命令用于查询其他已接入的采样器，与保活、播报和按需采集
+     * 的开关无关；{@code stall} 子命令由 {@code keepAlive.debugCommand} 单独控制。</p>
+     */
     private void registerKeepAliveCommand(FMLServerStartingEvent event) {
-        if (!FixConfig.keepAliveEnabled && !FixConfig.keepAliveDebugCommand) {
-            return;
-        }
         try {
             event.registerServerCommand(new CommandHorizonFix());
             LOG.info("[HorizonFix] 命令 /horizonfix 已注册");

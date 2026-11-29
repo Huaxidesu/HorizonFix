@@ -6,6 +6,7 @@ import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.EnumChatFormatting;
 
 import dev.dsmnh.horizon.fix.FixConfig;
+import dev.dsmnh.horizon.fix.opis.OpisQuery;
 
 /**
  * {@code /horizonfix}：保活模块的状态查询与停顿模拟。
@@ -25,7 +26,7 @@ public class CommandHorizonFix extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/horizonfix keepalive | /horizonfix stall <秒>";
+        return "/horizonfix keepalive | /horizonfix opis | /horizonfix stall <秒>";
     }
 
     @Override
@@ -43,6 +44,10 @@ public class CommandHorizonFix extends CommandBase {
         String action = args[0].toLowerCase();
         if ("keepalive".equals(action) || "status".equals(action)) {
             status(sender);
+            return;
+        }
+        if ("opis".equals(action)) {
+            opis(sender);
             return;
         }
         if ("stall".equals(action)) {
@@ -65,6 +70,24 @@ public class CommandHorizonFix extends CommandBase {
         sender.addChatMessage(new ChatComponentText(
                 EnumChatFormatting.GRAY + " 在线快照：" + StallKeepAlive.onlineCount() + " 人，累计停顿 "
                         + StallKeepAlive.stallTotal() + " 次，累计补发 " + StallKeepAlive.sentTotal() + " 条"));
+    }
+
+    /**
+     * 只读查询当前子服正在运行的采样与 Opis 活动。
+     *
+     * <p>结果仅回复执行者，不触发采集；处于休眠的 Opis 保持休眠。</p>
+     */
+    private void opis(ICommandSender sender) {
+        sender.addChatMessage(new ChatComponentText(
+                EnumChatFormatting.YELLOW + "[HorizonFix] " + EnumChatFormatting.RESET + "采样状态快照"));
+        try {
+            for (String line : OpisQuery.lines(System.currentTimeMillis())) {
+                sender.addChatMessage(new ChatComponentText(EnumChatFormatting.GRAY + line));
+            }
+        } catch (Throwable t) {
+            sender.addChatMessage(new ChatComponentText(
+                    EnumChatFormatting.RED + "[HorizonFix] 读取采样状态失败：" + t));
+        }
     }
 
     private void stall(ICommandSender sender, String[] args) {

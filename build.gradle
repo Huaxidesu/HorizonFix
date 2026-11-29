@@ -22,7 +22,7 @@ buildscript {
 
 apply plugin: 'forge'
 
-version = "1.9.0"
+version = "1.10.0"
 group = "dev.dsmnh.horizon"
 archivesBaseName = "HorizonFix"
 
@@ -65,6 +65,15 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:Applied-Energistics-2-Unofficial:rv3-beta-1095-GTNH:dev") {
         transitive = false
     }
+    // 晚期 Mixin 装载接口由 UniMixins 提供，运行期由服务端的 +unimixins 提供
+    compileOnly("io.github.legacymoddingmc:unimixins:0.3.1:dev") {
+        transitive = false
+    }
+    // Opis 的采集适配需要它的枚举与方法签名参与编译，运行期由服务端的 Opis 提供
+    compileOnly("com.github.GTNewHorizons:Opis:1.4.12-mapless:dev") {
+        transitive = false
+    }
+    testImplementation("junit:junit:4.13.2")
 }
 
 processResources {

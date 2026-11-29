@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.9.0**（最新） | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
+| **1.10.0**（最新） | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
+| **1.9.0** | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
 | **1.8.0** | 同上 | 新增 Crucible 传送门区块加载死锁修复（`crucible.portalFix`），解决 Hodgepodge `preventEntityChunkLoading=true` 下进入地狱门卡死主线程的问题 |
 | **1.7.0** | 同上 | 补齐「先放存储总线、再放抽屉管理器」反方向爆炸判定；默认污染量提高至 `30000000` |
 | **1.6.1** | 同上 | 修订存储总线爆炸播报文案与替代方案指引 |
@@ -32,6 +33,7 @@
 
 | 模块 | 解决的问题 | 配置节 |
 |---|---|---|
+| **Opis 使用播报与按需采集** | Opis 无人使用时不再常驻占用算力；玩家开启 Opis 时公屏提示，并按每名玩家每 5 分钟播报累计时长 | `opisBroadcast` / `opisOnDemand` |
 | **主线程停顿保活** | 主线程长时间停顿时维持玩家连接，防止客户端读超时导致的集体掉线 | `keepalive` |
 | **Crucible 传送门死锁修复** | 修复 Crucible 绕过 Hodgepodge `findingSpawnPoint` 保护导致的传送门卡死 | `crucible` |
 | **AE2 存储总线与抽屉防护** | 禁止存储总线轮询抽屉管理器导致 TPS 下降，并在放置时触发爆炸惩罚 | `ae2` |
@@ -58,6 +60,17 @@
 - **状态查询**：`/horizonfix keepalive`（同义 `/horizonfix status`）输出开关、线程存活、距上次 tick 毫秒数、在线快照人数、累计停顿次数与累计补发条数。
 
 > **能力边界**：本模块只能解决「客户端因收不到数据包而主动断开」这一类掉线。整进程冻结、整机内存交换、真实网络中断三种情形下守护线程同样无法被调度，无法覆盖。另外，若服务端启用 Watchdog（`spigot.yml` 的 `settings.timeout-time`），停顿超过该值仍会被强制重启，需把它设得大于预期的最长停顿。
+
+### 0.1 Opis 使用播报与按需采集（`opisBroadcast` / `opisOnDemand`）
+
+Opis 默认常驻：只要服务端在跑，它的四个实时分析段（`DIMENSION_TICK`、`TICK`、`PACKET_INBOUND`、`PACKET_OUTBOUND`）与每秒、每两秒、每五秒的周期汇总就一直在采样，无人查看时同样消耗算力。本模块把「谁真正在用 Opis」变成采集的前提。
+
+- **按需采集**（`opisOnDemand.enabled`）：没有窗口订阅、没有运行中的服务端采样、没有排队请求时，把四个实时分析段替换为空实现；任一需求出现时立刻装回真实实现。历史数据（`profilerSuspended`）始终保留真实类型，图层与一次性查询的结果不受影响。
+- **使用播报**（`opisBroadcast.enabled`）：某名玩家首次实际启用 Opis 时全服提示 `[HorizonFix] 玩家 xxxx 开始使用 Opis。`，此后每 5 分钟播报一次 `[HorizonFix] 玩家 xxxx 已运行 Opis N 分钟。`。计时按玩家独立进行，窗口、服务端采样与两类图层活动合并到同一会话；关闭窗口或登出结束计时。
+- **状态查询**：`/horizonfix opis`（权限等级 2，仅回复执行者）列出当前全部采样与录制（Opis、Spark、Timings、原版 debug、JFR）、Opis 实时分析段状态、按需采集状态与会话列表；处于休眠时该命令不会唤醒采样。
+- **适配方式**：Opis 适配走独立晚期 Mixin 配置（`mixins.horizonfix.opis.json`），加载前校验模组 ID 与已验证 jar 的 SHA-256；不匹配时跳过全部注入、维持 Opis 原行为，查询中标注按需采集不可用。
+
+> **能力边界**：`REALTIME` 段的空实现只能省下统计记录与装箱，Opis 的 tick 钩子与网络包的少量判定仍在；周期汇总在无窗口订阅时本就跳过。图层有效期固定 75 秒，只有图层活动时到期后不会主动补发请求，需下一次真实请求续期。
 
 ### 1. Crucible 传送门死锁修复（`crucible`）
 
@@ -100,6 +113,12 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 
 <details>
 <summary>点击展开完整配置项说明</summary>
+
+### `opisBroadcast` / `opisOnDemand`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `opisBroadcast.enabled` | `true` | 首次使用提示与每 5 分钟累计时长播报 |
+| `opisOnDemand.enabled` | `true` | 无人使用 Opis 时停用四个实时分析段 |
 
 ### `keepalive`
 | 键 | 默认值 | 说明 |
@@ -184,7 +203,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.9.0.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.10.0.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -201,7 +220,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.9.0.jar`。
+产物位于 `build/libs/HorizonFix-1.10.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

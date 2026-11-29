@@ -143,6 +143,12 @@ public class FixConfig {
     /** 是否注册停顿模拟命令 /horizonfix stall。 */
     public static boolean keepAliveDebugCommand = false;
 
+    /** Opis 使用计时与公屏播报。 */
+    public static boolean opisBroadcastEnabled = true;
+
+    /** Opis 按需采集：无人使用时停用实时分析段。 */
+    public static boolean opisOnDemandEnabled = true;
+
     public static void load(File file) {
         if (file == null) return;
         Configuration cfg = new Configuration(file);
@@ -422,6 +428,20 @@ public class FixConfig {
                     keepAliveDebugCommand,
                     "Register every command /horizonfix stall <seconds> that blocks the main thread on purpose. "
                             + "Keep it off on production servers.");
+
+            opisBroadcastEnabled = cfg.getBoolean(
+                    "enabled",
+                    "opisBroadcast",
+                    opisBroadcastEnabled,
+                    "Announce when a player starts using Opis, then repeat the elapsed time every five minutes. "
+                            + "Each player is timed separately; closing the window or logging out ends the session.");
+            opisOnDemandEnabled = cfg.getBoolean(
+                    "enabled",
+                    "opisOnDemand",
+                    opisOnDemandEnabled,
+                    "Keep Opis idle until someone actually needs it. While nobody has a window open, no sampling "
+                            + "runs and no request is pending, the four realtime profiling sections are detached, "
+                            + "which is what keeps an unused Opis near zero cost.");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 读取配置失败，全部使用默认值", t);
         } finally {

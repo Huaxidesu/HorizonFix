@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "minVersion": "0.7.11",
+  "package": "dev.dsmnh.horizon.fix.mixin.opis",
+  "target": "@env(DEFAULT)",
+  "compatibilityLevel": "JAVA_8",
+  "mixins": [
+    "MixinOpisServerTickHandler",
+    "MixinOpisServerMessageHandler",
+    "MixinOpisCommandStart"
+  ]
+}
