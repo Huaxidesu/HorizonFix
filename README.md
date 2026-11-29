@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.8.0**（最新） | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增 Crucible 传送门区块加载死锁修复（`crucible.portalFix`），解决 Hodgepodge `preventEntityChunkLoading=true` 下进入地狱门卡死主线程的问题 |
+| **1.9.0**（最新） | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
+| **1.8.0** | 同上 | 新增 Crucible 传送门区块加载死锁修复（`crucible.portalFix`），解决 Hodgepodge `preventEntityChunkLoading=true` 下进入地狱门卡死主线程的问题 |
 | **1.7.0** | 同上 | 补齐「先放存储总线、再放抽屉管理器」反方向爆炸判定；默认污染量提高至 `30000000` |
 | **1.6.1** | 同上 | 修订存储总线爆炸播报文案与替代方案指引 |
 | **1.6.0** | 同上 | 存储总线与抽屉管理器结合时触发立即解体爆炸与区块污染（`ae2.explodeOnPlace`） |
@@ -31,6 +32,7 @@
 
 | 模块 | 解决的问题 | 配置节 |
 |---|---|---|
+| **主线程停顿保活** | 主线程长时间停顿时维持玩家连接，防止客户端读超时导致的集体掉线 | `keepalive` |
 | **Crucible 传送门死锁修复** | 修复 Crucible 绕过 Hodgepodge `findingSpawnPoint` 保护导致的传送门卡死 | `crucible` |
 | **AE2 存储总线与抽屉防护** | 禁止存储总线轮询抽屉管理器导致 TPS 下降，并在放置时触发爆炸惩罚 | `ae2` |
 | **OpenBlocks 墓碑落点修正** | 避免墓碑生成在液体中，或在区块未加载时放置失败丢物品 | `grave` |
@@ -44,6 +46,18 @@
 ---
 
 ## 核心修复说明
+
+### 0. 主线程停顿保活（`keepalive`）
+
+客户端 `NetworkManager` 装配了 20 秒读超时：只要 20 秒内收不到任何数据包，客户端就会自行关闭连接，服务端随后记录 `lost connection: Disconnected`。服务端主线程被长时间操作阻塞时（大型 IC2 核爆、区块批量写入、死亡物品转储），正常心跳发不出去，满员状态下会造成整服掉线。
+
+- **实现**（`StallKeepAlive`）：主线程每 tick 刷新时间戳，守护线程每 200 毫秒检查一次；停顿超过阈值（默认 5000 毫秒）后，按固定间隔（默认 3000 毫秒）对在线快照中的每个玩家执行 `netManager.channel().writeAndFlush(new S00PacketKeepAlive(n))`。写前逐层判断 `playerNetServerHandler`、`netManager.isChannelOpen()` 与 `channel.isActive()`，任一不满足即跳过该玩家。
+- **不使用反射、不使用 Mixin**：`NetHandlerPlayServer.netManager` 为 `public final`，`NetworkManager.channel()` 为公开方法，写入绕过主线程直接进入 Netty 事件循环。
+- **与代理共存**：BungeeCord / HexaCord 对 `S00PacketKeepAlive` 只记录 ping 并原样转发，不吞包也不自造心跳。
+- **停顿结束时**：输出一条汇总日志（时长、在线人数、补发条数）；停顿超过 `notifyResumeMinMs` 时向全服发送一条聊天提示，说明无需重连。
+- **状态查询**：`/horizonfix keepalive`（同义 `/horizonfix status`）输出开关、线程存活、距上次 tick 毫秒数、在线快照人数、累计停顿次数与累计补发条数。
+
+> **能力边界**：本模块只能解决「客户端因收不到数据包而主动断开」这一类掉线。整进程冻结、整机内存交换、真实网络中断三种情形下守护线程同样无法被调度，无法覆盖。另外，若服务端启用 Watchdog（`spigot.yml` 的 `settings.timeout-time`），停顿超过该值仍会被强制重启，需把它设得大于预期的最长停顿。
 
 ### 1. Crucible 传送门死锁修复（`crucible`）
 
@@ -86,6 +100,17 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 
 <details>
 <summary>点击展开完整配置项说明</summary>
+
+### `keepalive`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 主线程停顿保活总开关 |
+| `stallThresholdMs` | `5000` | 主线程空闲多少毫秒后判定为停顿（1000–60000） |
+| `keepAliveIntervalMs` | `3000` | 停顿期间补发心跳的间隔（200–10000），须远小于 20 秒读超时 |
+| `logOnStall` | `true` | 停顿结束时输出一条汇总日志 |
+| `notifyOnResume` | `true` | 停顿结束后向在线玩家发送聊天提示 |
+| `notifyResumeMinMs` | `10000` | 触发提示的最短停顿时长（1000–300000） |
+| `debugCommand` | `false` | 注册 `/horizonfix stall <秒>` 停顿模拟命令，**生产环境务必保持关闭** |
 
 ### `crucible`
 | 键 | 默认值 | 说明 |
@@ -159,7 +184,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.8.0.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.9.0.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -176,7 +201,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.8.0.jar`。
+产物位于 `build/libs/HorizonFix-1.9.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

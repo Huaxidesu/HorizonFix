@@ -13,13 +13,17 @@ import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.Mod;
 import cpw.mods.fml.common.event.FMLInitializationEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
+import cpw.mods.fml.common.event.FMLServerStoppedEvent;
 import cpw.mods.fml.common.eventhandler.EventBus;
 import dev.dsmnh.horizon.fix.grave.CommandGraves;
 import dev.dsmnh.horizon.fix.grave.CommandPermission;
 import dev.dsmnh.horizon.fix.grave.GraveHandler;
 import dev.dsmnh.horizon.fix.grave.GraveRecovery;
 import dev.dsmnh.horizon.fix.grave.GraveTracker;
+import dev.dsmnh.horizon.fix.keepalive.CommandHorizonFix;
+import dev.dsmnh.horizon.fix.keepalive.StallKeepAlive;
 import dev.dsmnh.horizon.fix.snapshot.DeathSnapshotGuard;
 import dev.dsmnh.horizon.fix.world.CascadeWorldgenDiagnostic;
 import dev.dsmnh.horizon.fix.wr.WrNpeHandler;
@@ -62,6 +66,45 @@ public class HorizonFix {
         registerWorldgenDiagnostic();
         checkAe2StorageBusGuard();
         registerDrawerControllerPlaceGuard();
+        registerStallKeepAlive();
+    }
+
+    /**
+     * 注册主线程停顿保活。
+     *
+     * <p>监听器只在 {@code FMLCommonHandler} 的总线上注册：{@code TickEvent} 与
+     * {@code PlayerEvent} 都由该总线派发，注册到 {@code MinecraftForge.EVENT_BUS} 收不到。
+     * 守护线程在服务端启动完成后才拉起，避免在世界尚未开始 tick 时误判为停顿。</p>
+     */
+    private void registerStallKeepAlive() {
+        if (!FixConfig.keepAliveEnabled) {
+            LOG.info("[HorizonFix] 主线程停顿保活已关闭");
+            return;
+        }
+        try {
+            FMLCommonHandler.instance().bus().register(new StallKeepAlive());
+            LOG.info("[HorizonFix] 主线程停顿保活监听器已注册");
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] 主线程停顿保活注册失败，该功能不生效", t);
+        }
+    }
+
+    @Mod.EventHandler
+    public void serverStarted(FMLServerStartedEvent event) {
+        try {
+            StallKeepAlive.start();
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] 主线程停顿保活启动失败，该功能不生效", t);
+        }
+    }
+
+    @Mod.EventHandler
+    public void serverStopped(FMLServerStoppedEvent event) {
+        try {
+            StallKeepAlive.stop();
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] 主线程停顿保活停止时出现异常", t);
+        }
     }
 
     /**
@@ -176,6 +219,7 @@ public class HorizonFix {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        registerKeepAliveCommand(event);
         if (!FixConfig.graveTrackerEnabled) return;
         try {
             event.registerServerCommand(new CommandGraves());
@@ -185,6 +229,19 @@ public class HorizonFix {
             LOG.info("[HorizonFix] 命令 /graves 已注册（权限节点 bukkit.command.graves）");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] /graves 命令注册失败，可能是命令名冲突", t);
+        }
+    }
+
+    /** 注册 {@code /horizonfix}；停顿模拟子命令由配置决定是否可用。 */
+    private void registerKeepAliveCommand(FMLServerStartingEvent event) {
+        if (!FixConfig.keepAliveEnabled && !FixConfig.keepAliveDebugCommand) {
+            return;
+        }
+        try {
+            event.registerServerCommand(new CommandHorizonFix());
+            LOG.info("[HorizonFix] 命令 /horizonfix 已注册");
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] /horizonfix 命令注册失败，可能是命令名冲突", t);
         }
     }
 

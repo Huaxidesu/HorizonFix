@@ -122,6 +122,27 @@ public class FixConfig {
     /** 沉浸整理与 VendingMachine 团队钱包字段兼容修复。 */
     public static boolean bogoSorterTeamWalletFix = true;
 
+    /** 主线程停顿保活总开关。 */
+    public static boolean keepAliveEnabled = true;
+
+    /** 主线程停顿多少毫秒后开始补发心跳。 */
+    public static int keepAliveStallThresholdMs = 5000;
+
+    /** 补发心跳的间隔，单位毫秒。 */
+    public static int keepAliveIntervalMs = 3000;
+
+    /** 停顿结束时是否输出一条汇总日志。 */
+    public static boolean keepAliveLogOnStall = true;
+
+    /** 停顿结束后是否向全服发一条恢复提示。 */
+    public static boolean keepAliveNotifyOnResume = true;
+
+    /** 达到多少毫秒的停顿才发恢复提示。 */
+    public static int keepAliveNotifyResumeMinMs = 10000;
+
+    /** 是否注册停顿模拟命令 /horizonfix stall。 */
+    public static boolean keepAliveDebugCommand = false;
+
     public static void load(File file) {
         if (file == null) return;
         Configuration cfg = new Configuration(file);
@@ -351,6 +372,56 @@ public class FixConfig {
                     bogoSorterTeamWalletFix,
                     "Fix NoSuchFieldError in BogoSorter VendingMachineCompat.canUseTeamWallet when "
                             + "VendingMachine 0.4.105+ renamed VMConfig$TeamSettings.soloTeam to allowSoloTeamWallet.");
+
+            keepAliveEnabled = cfg.getBoolean(
+                    "enabled",
+                    "keepAlive",
+                    keepAliveEnabled,
+                    "Keep player connections alive while the server main thread is stalled. "
+                            + "Vanilla clients drop the connection after 20 seconds without receiving any packet, "
+                            + "which turns a long main-thread stall (a large explosion, a world save, "
+                            + "a death dump) into a mass disconnect. A watchdog thread sends keep-alive packets "
+                            + "straight to each player's Netty channel while the main thread is busy.");
+            keepAliveStallThresholdMs = cfg.getInt(
+                    "stallThresholdMs",
+                    "keepAlive",
+                    keepAliveStallThresholdMs,
+                    1000,
+                    60000,
+                    "How long the main thread must be idle, in milliseconds, before keep-alives start. "
+                            + "5000 leaves room for ordinary world-save hiccups.");
+            keepAliveIntervalMs = cfg.getInt(
+                    "keepAliveIntervalMs",
+                    "keepAlive",
+                    keepAliveIntervalMs,
+                    200,
+                    10000,
+                    "Interval between keep-alive packets, in milliseconds. Must stay well below the "
+                            + "20 second client read timeout; 3000 also keeps the proxy from treating every "
+                            + "packet as a ping sample.");
+            keepAliveLogOnStall = cfg.getBoolean(
+                    "logOnStall",
+                    "keepAlive",
+                    keepAliveLogOnStall,
+                    "Write one summary line when a stall ends: duration, players, packets sent.");
+            keepAliveNotifyOnResume = cfg.getBoolean(
+                    "notifyOnResume",
+                    "keepAlive",
+                    keepAliveNotifyOnResume,
+                    "Send a short chat notice to everyone after a stall longer than notifyResumeMinMs.");
+            keepAliveNotifyResumeMinMs = cfg.getInt(
+                    "notifyResumeMinMs",
+                    "keepAlive",
+                    keepAliveNotifyResumeMinMs,
+                    1000,
+                    300000,
+                    "Minimum stall length, in milliseconds, before the resume notice is sent.");
+            keepAliveDebugCommand = cfg.getBoolean(
+                    "debugCommand",
+                    "keepAlive",
+                    keepAliveDebugCommand,
+                    "Register every command /horizonfix stall <seconds> that blocks the main thread on purpose. "
+                            + "Keep it off on production servers.");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 读取配置失败，全部使用默认值", t);
         } finally {
