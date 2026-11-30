@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.10.0**（最新） | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
+| **1.11.0**（最新） | GTNH 2.9.2 | 新增 **EnderIO 物品导管外部容器失效防护**（`enderioConduitNpe`）：导管指向的容器被替换为非容器方块后，`transferItems()` 首行解引用空容器，导致服务器 tick 抛空指针并停服；守卫在入口判定失效并跳过本次抽取 |
+| **1.10.0** | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
 | **1.9.0** | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
 | **1.8.0** | 同上 | 新增 Crucible 传送门区块加载死锁修复（`crucible.portalFix`），解决 Hodgepodge `preventEntityChunkLoading=true` 下进入地狱门卡死主线程的问题 |
 | **1.7.0** | 同上 | 补齐「先放存储总线、再放抽屉管理器」反方向爆炸判定；默认污染量提高至 `30000000` |
@@ -34,6 +35,7 @@
 | 模块 | 解决的问题 | 配置节 |
 |---|---|---|
 | **Opis 使用播报与按需采集** | Opis 无人使用时不再常驻占用算力；玩家开启 Opis 时公屏提示，并按每名玩家每 5 分钟播报累计时长 | `opisBroadcast` / `opisOnDemand` |
+| **EnderIO 导管空容器防护** | 外部容器失效后物品导管每 tick 抛空指针并中断服务器 tick | `enderioConduitNpe` |
 | **主线程停顿保活** | 主线程长时间停顿时维持玩家连接，防止客户端读超时导致的集体掉线 | `keepalive` |
 | **Crucible 传送门死锁修复** | 修复 Crucible 绕过 Hodgepodge `findingSpawnPoint` 保护导致的传送门卡死 | `crucible` |
 | **AE2 存储总线与抽屉防护** | 禁止存储总线轮询抽屉管理器导致 TPS 下降，并在放置时触发爆炸惩罚 | `ae2` |
@@ -104,6 +106,17 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - `ExtraUtilities`：垃圾桶读档后重扫库存（`trashCan`）；混合服务端分割徽章仪式、右键附魔台/信标、围城判定修复（`divisionSigil`，GTNH 2.9.1+ 默认关闭）。
 - `Botania`：特殊花在无 TileEntity 位置查询亮度时防御 NPE（`specialFlower`）。
 - `MrTJPCore`：活跃区块集合仅加入已加载区块，防止触发额外区块载入（`blockUpdate`）。
+- `EnderIO`：物品导管指向的外部容器失效时跳过本次抽取（`enderioConduitNpe`）。
+
+### 6. EnderIO 物品导管空容器防护（`enderioConduitNpe`）
+
+EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中重算 `inv` 字段，位置上的方块不是容器时该字段被置为 `null`；而 `isInvalid()` 只比较 `connectedTileEntity`，位置未变时恒为 `false`，`onTick()` 的重查守卫因此永不触发。此后每 tick 进入 `transferItems()` 首行 `getInventory().getAccessibleSlotsFromSide(...)` 即抛出空指针，异常沿事件总线向上传播，服务器直接退出。
+
+- **触发条件**：导管的外部连接未被重建（`AbstractConduit.onNeighborBlockChange` 只在外部连接集合变化时标记脏），而该位置的方块已换成非容器方块。物品导管默认抽取模式为 `INPUT`，且抽取红石模式缺省为 `ON`（需要红石信号），因此该崩溃只在供能且容器被替换时出现，属低频但必然复现的状态型故障。
+- **拦截点**：`transferItems()` 的 `HEAD`，判定为失效时整体返回 `false`，与 EnderIO 自身「没有可抽容器」的语义一致，同时覆盖该方法内全部容器解引用。
+- **不改动 `isInvalid()`**：该判定还被 GUI、网络路由与 `getInventoryRecheck()` 使用，修改语义会扩大到面板扫描路径。
+- **判定与日志分离**：判定在 `ConduitGuard`（纯函数，可脱离 EnderIO 单测），混入类只负责取值与记日志；跳过提示只输出一次，避免坏状态长期存在时刷屏。
+- **已知残留**：`insertItem()` 的有限过滤器分支、`canExtractItem()` 的过滤器路径与聊天栏的容器名显示仍可能解引用空容器，本次只按崩溃栈收敛抽取路径。
 
 ---
 
@@ -187,6 +200,11 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 | `logLoginRepair` | `false` | 登录路径补建输出 INFO 日志 |
 | `logDimensionRepair` | `true` | 跨维度路径补建输出 INFO 日志 |
 
+### `enderioConduitNpe`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 物品导管外部容器失效时的抽取拦截总开关；关闭后 `MixinEnderIONetworkedInventory` 不装载 |
+
 ### `extrautils` / `botania` / `mrtjp` / `worldgen`
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
@@ -203,7 +221,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.10.0.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.11.0.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -220,7 +238,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.10.0.jar`。
+产物位于 `build/libs/HorizonFix-1.11.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

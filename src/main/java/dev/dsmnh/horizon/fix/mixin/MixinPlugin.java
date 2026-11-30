@@ -110,6 +110,9 @@ public class MixinPlugin implements IMixinConfigPlugin {
                 && isModPresent("vendingmachine", "com.cubefury.vendingmachine.VMConfig$TeamSettings")) {
             result.add("MixinBogoSorterVendingMachine");
         }
+        if (FixConfig.enderioConduitNpeGuard && isModPresent("enderio", "crazypants.enderio.conduit.item.NetworkedInventory")) {
+            result.add("MixinEnderIONetworkedInventory");
+        }
         LOG.info("[HorizonFix] 适配 mixin 已启用 {} 项：{}", result.size(), result);
         return result;
     }
