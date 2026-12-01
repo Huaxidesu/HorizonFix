@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.12.3**（最新） | GTNH 2.9.2 | **级联世界生成诊断改为默认关闭**（`worldgen.enabled` 默认 `false`）：该诊断只输出日志、不改变生成行为，但首次启动默认开启会在排查完卡顿源后长期留在运行服上。需要排查时把 `config/HorizonFix.cfg` 中 `worldgen` 节的 `enabled` 改为 `true` 后重启服务端；启动日志会输出「级联世界生成诊断已注册」或「已关闭」，可据此确认开关状态。**已有 `config/HorizonFix.cfg` 不会自动改值**：Forge 仅在该键缺失时写入默认值，升级后需手动把 `worldgen.enabled` 改为 `false`。 |
+| **1.13.0**（最新） | GTNH 2.9.2 | 新增 **AE2 流体合成（ae2fc）流体接口容器的同步守卫**（`ae2fcFluidSync`）：`ContainerFluidInterface` 等三个容器的 `detectAndSendChanges` 每 tick 重建整份流体映射并逐名观察者发包，玩家点击槽位时也会同步走一次（`AEBaseContainer.updateSlot` 内直接调用）；单个 `writeAndFlush` 一旦阻塞（Netty 管道锁竞争），主线程不再推进 tick，Watchdog 在 300 秒后关服，阻塞期间的分配失败还会留下 `OutOfMemoryError` 栈。守卫在 `FCNetworkWrapper.sendTo` 处拦截，按「内容未变化则跳过（每 100 tick 强制放行一次）」「同一玩家最小间隔 `minTicks`」两级过滤，并在单次发送耗时超过 `stallMs` 时对该玩家停发 `cooldownTicks` 个 tick。实测 60 tick 内容不变时发包 60 次降至 0 次，内容变化时降至 20 次，熔断后自动恢复 |
+| **1.12.3** | GTNH 2.9.2 | **级联世界生成诊断改为默认关闭**（`worldgen.enabled` 默认 `false`）：该诊断只输出日志、不改变生成行为，但首次启动默认开启会在排查完卡顿源后长期留在运行服上。需要排查时把 `config/HorizonFix.cfg` 中 `worldgen` 节的 `enabled` 改为 `true` 后重启服务端；启动日志会输出「级联世界生成诊断已注册」或「已关闭」，可据此确认开关状态。**已有 `config/HorizonFix.cfg` 不会自动改值**：Forge 仅在该键缺失时写入默认值，升级后需手动把 `worldgen.enabled` 改为 `false`。 |
 | **1.12.2** | GTNH 2.9.2 | 修复 1.12.1 未覆盖的**坠星后落点区块内管道与线缆变成紫黑格、必须重新进服才恢复**：区块重发包此前以 `forceUpdate=true` 发送，客户端 `NetHandlerPlayClient.handleChunkData` 会先 `doPreChunk(..., true)`，由 `ChunkProviderClient.loadChunk` 新建 `Chunk` 顶替旧区块，旧区块内所有方块实体被整体丢弃；服务端不补发 `S35PacketUpdateTileEntity`，格雷科技的管道与线缆因失去 `mMetaTileEntity` 绑定而渲染为错误贴图。改为增量语义 `forceUpdate=false`，客户端只覆盖方块与光照数组、保留已有方块实体（原版 `PlayerManager` 的区块增量更新同此路径），并只向真正跟踪该区块的玩家发送 |
 | **1.12.1** | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
 | **1.12.0** | GTNH 2.9.2 | 新增**血魔法坠星落点批量写入与爆炸射线跳过**（`meteor`）：半径 22 的坠星原本逐块调用 `placeBlockAt`（约四万八千次带邻居通知的写入、各自一次光照重算与客户端刷新），并在落点前构造威力 88 的爆炸（37 万至 69 万次方块射线，产物在默认配置下被整体丢弃）。改为直写区块段、每区块统一重光照与一次区块重发，爆炸只结算实体伤害。镜像实测单次落点耗时由 4638 ms 降至 147 ms（约 30 倍），MSPT 峰值由 1170 ms 降至 57 ms |
@@ -38,6 +39,7 @@
 
 | 模块 | 解决的问题 | 配置节 |
 |---|---|---|
+| **AE2FC 流体同步守卫** | ae2fc 流体接口容器每 tick 重建整份流体映射并逐观察者发包，单次发送阻塞即卡住主线程直到 Watchdog 关服；守卫按内容去重、按最小间隔节流、按发送耗时熔断 | `ae2fcFluidSync` |
 | **坠星落点批量写入** | 血魔法坠星一次性落满约四万八千块，逐块写入与逐块光照重算挤在同一 tick，造成秒级卡顿与集体掉线 | `meteor` |
 | **Opis 使用播报与按需采集** | Opis 无人使用时不再常驻占用算力；玩家开启 Opis 时公屏提示，并按每名玩家每 5 分钟播报累计时长 | `opisBroadcast` / `opisOnDemand` |
 | **EnderIO 导管空容器防护** | 外部容器失效后物品导管每 tick 抛空指针并中断服务器 tick | `enderioConduitNpe` |
@@ -112,6 +114,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - `Botania`：特殊花在无 TileEntity 位置查询亮度时防御 NPE（`specialFlower`）。
 - `MrTJPCore`：活跃区块集合仅加入已加载区块，防止触发额外区块载入（`blockUpdate`）。
 - `EnderIO`：物品导管指向的外部容器失效时跳过本次抽取（`enderioConduitNpe`）。
+- `ae2fc`：流体接口、原料缓冲与流体配置容器的液体同步包去重、节流与熔断（`ae2fcFluidSync`）。
 
 ### 6. 坠星落点批量写入与爆炸射线跳过（`meteor`）
 
@@ -138,6 +141,25 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 - **不改动 `isInvalid()`**：该判定还被 GUI、网络路由与 `getInventoryRecheck()` 使用，修改语义会扩大到面板扫描路径。
 - **判定与日志分离**：判定在 `ConduitGuard`（纯函数，可脱离 EnderIO 单测），混入类只负责取值与记日志；跳过提示只输出一次，避免坏状态长期存在时刷屏。
 - **已知残留**：`insertItem()` 的有限过滤器分支、`canExtractItem()` 的过滤器路径与聊天栏的容器名显示仍可能解引用空容器，本次只按崩溃栈收敛抽取路径。
+
+### 8. AE2FC 流体接口容器同步守卫（`ae2fcFluidSync`）
+
+AE2 流体合成（ae2fc）的三个容器在每次同步时都会重建整份流体映射，并对每个观察者各发一包：
+
+- `ContainerFluidInterface.detectAndSendChanges()`（SRG `func_75142_b`）：先建 `new HashMap`，把 `tile.getInternalFluid()` 的每个槽逐个 `put`，再把 `tile.getConfig()` 的每个槽以 `100 + i` 为键 `put`，最后遍历 `crafters` 对每个 `EntityPlayer` 调 `FCNetworkWrapper.sendTo(new SPacketFluidUpdate(map), player)`。
+- `ContainerIngredientBuffer.detectAndSendChanges()`：同构，只遍历内部流体槽。
+- `FCContainerFluidConfigurable.standardDetectAndSendChanges()`：同构，另在发包前清理失效的配置槽。
+
+同步不只在 tick 上进行：`AEBaseContainer.updateSlot` 内部直接调用本方法，因此玩家点击槽位（`C0EPacketClickWindow`）会**同步**走一遍发包路径。内容不变时也照发，玩家打开界面挂机即持续发包。
+
+- **故障形态**：单次 `writeAndFlush` 一旦阻塞（实际案例为 Netty 管道初始化锁与主线程互相等待），主线程停在写路径上不再推进 tick，`spigot.yml` 的 `timeout-time`（默认 300 秒）到期后 Watchdog 关服；阻塞期间的服务端连 `HashMap.newNode` 都无法分配，崩溃报告留下的是 `OutOfMemoryError: Java heap space` 栈顶，与真正的堆耗尽形似而实异。
+- **拦截点**：`FCNetworkWrapper.sendTo(IMessage, EntityPlayerMP)`，用 `@Redirect` 只替换发包那一行，父类物品槽同步与映射构建均不动。三个容器各一个混入类，共用同一个守卫。
+- **三级过滤**（`FluidSyncGuard`）：
+  1. **去重**：按包内容（映射大小、各键与流体、装量）算摘要，与上次相同时跳过；每 100 tick 强制放行一次，避免极端情况下界面长期不刷新。
+  2. **节流**：同一玩家两次发送的最小间隔 `minTicks`（默认 2 tick），内容变化时也生效。
+  3. **熔断**：单次发送耗时达到 `stallMs`（默认 200 ms）即判定写路径已阻塞，对该玩家停发 `cooldownTicks`（默认 100 tick），到期自动恢复；发送抛出的异常同样被吞下并计入「异常」计数，不再沿网络路径上抛。
+- **摘要读取的降级**：`SPacketFluidUpdate` 没有读取 `list` 的公开方法，摘要经反射取得；反射失败时只关闭去重，节流与熔断仍生效，并输出一次告警。
+- **状态查询**：`/horizonfix fluid`（权限 2）输出开关、跟踪玩家数、放行 / 跳过 / 熔断 / 异常计数与当前参数。
 
 ---
 
@@ -226,6 +248,14 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 |---|---|---|
 | `enabled` | `true` | 物品导管外部容器失效时的抽取拦截总开关；关闭后 `MixinEnderIONetworkedInventory` 不装载 |
 
+### `ae2fcFluidSync`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 流体同步守卫总开关；关闭后三个 ae2fc 混入类不装载，行为回到 1.12.3 |
+| `minTicks` | `2` | 同一玩家两次流体同步包的最小间隔（tick）；`0` 只保留内容去重 |
+| `stallMs` | `200` | 单次发送耗时达到该值（毫秒）即判定写路径已阻塞并熔断该玩家 |
+| `cooldownTicks` | `100` | 熔断后停发时长（tick），到期自动恢复 |
+
 ### `meteor`
 | 键 | 默认值 | 说明 |
 |---|---|---|
@@ -250,7 +280,7 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.12.1.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.13.0.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -267,7 +297,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.12.1.jar`。
+产物位于 `build/libs/HorizonFix-1.13.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

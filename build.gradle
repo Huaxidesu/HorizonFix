@@ -22,7 +22,7 @@ buildscript {
 
 apply plugin: 'forge'
 
-version = "1.12.3"
+version = "1.13.0"
 group = "dev.dsmnh.horizon"
 archivesBaseName = "HorizonFix"
 
@@ -71,6 +71,10 @@ dependencies {
     }
     // Opis 的采集适配需要它的枚举与方法签名参与编译，运行期由服务端的 Opis 提供
     compileOnly("com.github.GTNewHorizons:Opis:1.4.12-mapless:dev") {
+        transitive = false
+    }
+    // 流体接口容器同步守卫要引用它的容器类与发包封装，运行期由服务端的 ae2fc 提供
+    compileOnly("com.github.GTNewHorizons:AE2FluidCraft-Rework:1.5.116-gtnh:dev") {
         transitive = false
     }
     testImplementation("junit:junit:4.13.2")

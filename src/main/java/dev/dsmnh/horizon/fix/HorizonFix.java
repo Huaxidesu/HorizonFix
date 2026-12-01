@@ -26,6 +26,8 @@ import dev.dsmnh.horizon.fix.keepalive.CommandHorizonFix;
 import dev.dsmnh.horizon.fix.keepalive.StallKeepAlive;
 import dev.dsmnh.horizon.fix.opis.OpisBroadcastService;
 import dev.dsmnh.horizon.fix.snapshot.DeathSnapshotGuard;
+import dev.dsmnh.horizon.fix.sync.FluidSyncGuard;
+import dev.dsmnh.horizon.fix.sync.FluidSyncTicker;
 import dev.dsmnh.horizon.fix.world.CascadeWorldgenDiagnostic;
 import dev.dsmnh.horizon.fix.wr.WrNpeHandler;
 
@@ -68,6 +70,7 @@ public class HorizonFix {
         checkAe2StorageBusGuard();
         registerDrawerControllerPlaceGuard();
         registerStallKeepAlive();
+        registerFluidSyncGuard();
     }
 
     /**
@@ -119,6 +122,38 @@ public class HorizonFix {
             OpisBroadcastService.stop();
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] Opis 播报与按需采集停止时出现异常", t);
+        }
+        try {
+            FluidSyncGuard.reset();
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] AE2FC 流体同步守卫重置时出现异常", t);
+        }
+    }
+
+    /**
+     * 注册 AE2FC 流体同步守卫的 tick 推进。
+     *
+     * <p>发包处的拦截由三个 mixin 完成，这里只负责推进 tick 序号；两者由同一个开关控制，
+     * 关闭时 mixin 不加载、监听器也不注册。</p>
+     */
+    private void registerFluidSyncGuard() {
+        if (!FixConfig.ae2fcFluidSyncGuard) {
+            LOG.info("[HorizonFix] AE2FC 流体同步守卫已关闭");
+            return;
+        }
+        try {
+            FluidSyncGuard.configure(
+                    FixConfig.ae2fcFluidSyncMinTicks,
+                    FixConfig.ae2fcFluidSyncStallMs,
+                    FixConfig.ae2fcFluidSyncCooldownTicks);
+            FMLCommonHandler.instance().bus().register(new FluidSyncTicker());
+            LOG.info(
+                    "[HorizonFix] AE2FC 流体同步守卫已注册：间隔 {} tick，阻塞阈值 {} ms，停发 {} tick",
+                    FixConfig.ae2fcFluidSyncMinTicks,
+                    FixConfig.ae2fcFluidSyncStallMs,
+                    FixConfig.ae2fcFluidSyncCooldownTicks);
+        } catch (Throwable t) {
+            LOG.warn("[HorizonFix] AE2FC 流体同步守卫注册失败，该功能不生效", t);
         }
     }
 

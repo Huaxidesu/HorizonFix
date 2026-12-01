@@ -7,6 +7,7 @@ import net.minecraft.util.EnumChatFormatting;
 
 import dev.dsmnh.horizon.fix.FixConfig;
 import dev.dsmnh.horizon.fix.opis.OpisQuery;
+import dev.dsmnh.horizon.fix.sync.FluidSyncGuard;
 
 /**
  * {@code /horizonfix}：保活模块的状态查询与停顿模拟。
@@ -26,7 +27,7 @@ public class CommandHorizonFix extends CommandBase {
 
     @Override
     public String getCommandUsage(ICommandSender sender) {
-        return "/horizonfix keepalive | /horizonfix opis | /horizonfix stall <秒>";
+        return "/horizonfix keepalive | /horizonfix opis | /horizonfix fluid | /horizonfix stall <秒>";
     }
 
     @Override
@@ -48,6 +49,10 @@ public class CommandHorizonFix extends CommandBase {
         }
         if ("opis".equals(action)) {
             opis(sender);
+            return;
+        }
+        if ("fluid".equals(action)) {
+            fluid(sender);
             return;
         }
         if ("stall".equals(action)) {
@@ -87,6 +92,18 @@ public class CommandHorizonFix extends CommandBase {
         } catch (Throwable t) {
             sender.addChatMessage(new ChatComponentText(
                     EnumChatFormatting.RED + "[HorizonFix] 读取采样状态失败：" + t));
+        }
+    }
+
+    /** 只读查询 AE2FC 流体同步守卫的累计数据。 */
+    private void fluid(ICommandSender sender) {
+        sender.addChatMessage(new ChatComponentText(
+                EnumChatFormatting.YELLOW + "[HorizonFix] " + EnumChatFormatting.RESET + "流体同步守卫"));
+        try {
+            sender.addChatMessage(new ChatComponentText(EnumChatFormatting.GRAY + " " + FluidSyncGuard.summary()));
+        } catch (Throwable t) {
+            sender.addChatMessage(new ChatComponentText(
+                    EnumChatFormatting.RED + "[HorizonFix] 读取流体同步状态失败：" + t));
         }
     }
 
