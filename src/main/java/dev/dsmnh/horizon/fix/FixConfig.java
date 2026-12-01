@@ -80,8 +80,8 @@ public class FixConfig {
     /** 跨维度路径的补建是否打 INFO 日志（这是真正有诊断价值的一类）。 */
     public static boolean wrLogDimensionRepair = true;
 
-    /** 是否记录区块填充期间触发的相邻区块载入。 */
-    public static boolean worldgenDiagnosticEnabled = true;
+    /** 是否记录区块填充期间触发的相邻区块载入（默认关闭，仅排查卡顿源时临时开启）。 */
+    public static boolean worldgenDiagnosticEnabled = false;
 
     /** 单次启动最多输出多少条级联世界生成日志。 */
     public static int worldgenDiagnosticLimit = 16;
