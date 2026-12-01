@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.12.0**（最新） | GTNH 2.9.2 | 新增**血魔法坠星落点批量写入与爆炸射线跳过**（`meteor`）：半径 22 的坠星原本逐块调用 `placeBlockAt`（约四万八千次带邻居通知的写入、各自一次光照重算与客户端刷新），并在落点前构造威力 88 的爆炸（37 万至 69 万次方块射线，产物在默认配置下被整体丢弃）。改为直写区块段、每区块统一重光照与一次区块重发，爆炸只结算实体伤害。镜像实测单次落点耗时由 4638 ms 降至 147 ms（约 30 倍），MSPT 峰值由 1170 ms 降至 57 ms |
+| **1.12.1**（最新） | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
+| **1.12.0** | GTNH 2.9.2 | 新增**血魔法坠星落点批量写入与爆炸射线跳过**（`meteor`）：半径 22 的坠星原本逐块调用 `placeBlockAt`（约四万八千次带邻居通知的写入、各自一次光照重算与客户端刷新），并在落点前构造威力 88 的爆炸（37 万至 69 万次方块射线，产物在默认配置下被整体丢弃）。改为直写区块段、每区块统一重光照与一次区块重发，爆炸只结算实体伤害。镜像实测单次落点耗时由 4638 ms 降至 147 ms（约 30 倍），MSPT 峰值由 1170 ms 降至 57 ms |
 | **1.11.0** | GTNH 2.9.2 | 新增 **EnderIO 物品导管外部容器失效防护**（`enderioConduitNpe`）：导管指向的容器被替换为非容器方块后，`transferItems()` 首行解引用空容器，导致服务器 tick 抛空指针并停服；守卫在入口判定失效并跳过本次抽取 |
 | **1.10.0** | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
 | **1.9.0** | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
@@ -246,7 +247,7 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.12.0.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.12.1.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -263,7 +264,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.12.0.jar`。
+产物位于 `build/libs/HorizonFix-1.12.1.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

@@ -61,9 +61,13 @@ public class MixinBloodMagicMeteor {
         }
         int blocks = MeteorPlacement.writtenCount();
         int fallback = MeteorPlacement.fallbackCount();
+        int noChunk = MeteorPlacement.droppedChunkCount();
+        int range = MeteorPlacement.droppedRangeCount();
         MeteorPlacement.flush(world);
-        LOG.info("[HorizonFix] 坠星落点写入完成：批量 {} 块，回落慢路径 {} 块。", Integer.valueOf(blocks),
-                Integer.valueOf(fallback));
+        LOG.info("[HorizonFix] 坠星落点写入完成：批量 {} 块，回落慢路径 {} 块，区块缺失丢弃 {} 块，越界丢弃 {} 块，"
+                + "落点 {} {} {} 维度 {}。", Integer.valueOf(blocks), Integer.valueOf(fallback),
+                Integer.valueOf(noChunk), Integer.valueOf(range), Integer.valueOf(x), Integer.valueOf(y),
+                Integer.valueOf(z), Integer.valueOf(world.provider.dimensionId));
     }
 
     /** 用只结算实体的爆炸替代原版爆炸。 */

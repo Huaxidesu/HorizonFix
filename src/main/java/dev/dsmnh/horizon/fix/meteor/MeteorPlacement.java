@@ -13,6 +13,9 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import dev.dsmnh.horizon.fix.FixConfig;
 
 /**
@@ -29,11 +32,25 @@ import dev.dsmnh.horizon.fix.FixConfig;
  */
 public final class MeteorPlacement {
 
+    private static final Logger LOG = LogManager.getLogger("HorizonFix");
+
+    /**
+     * 整区块重发使用的段掩码。
+     *
+     * <p>{@code S21PacketChunkData} 的载荷按「16 个段 × 5 种数组」逐段复制，每一段都要求
+     * 掩码里对应位为 1；掩码为 0 时载荷只剩 256 字节生物群系数据，客户端
+     * {@code Chunk.fillChunk} 会把该区块 16 个段全部置空，表现为区块在游戏内消失、
+     * 必须重新进服才恢复。原版首包（{@code S26PacketMapChunkBulk}）用的正是全段掩码。</p>
+     */
+    private static final int FULL_SECTION_MASK = 0xFFFF;
+
     /** 收集期间被写入过的区块，按区块坐标去重。 */
     private static Map<Long, Chunk> dirty;
 
     private static int written;
     private static int fellBack;
+    private static int droppedNoChunk;
+    private static int droppedRange;
 
     private MeteorPlacement() {
     }
@@ -43,6 +60,8 @@ public final class MeteorPlacement {
         dirty = new LinkedHashMap<Long, Chunk>();
         written = 0;
         fellBack = 0;
+        droppedNoChunk = 0;
+        droppedRange = 0;
     }
 
     /** 当前是否处于批量收集状态。 */
@@ -83,12 +102,14 @@ public final class MeteorPlacement {
 
     private static void write(World world, int x, int y, int z, Block block, int meta) {
         if (y < 0 || y > 255) {
+            droppedRange++;
             return;
         }
         int cx = x >> 4;
         int cz = z >> 4;
         Chunk chunk = world.getChunkFromChunkCoords(cx, cz);
         if (chunk == null) {
+            droppedNoChunk++;
             return;
         }
         ExtendedBlockStorage[] storage = chunk.getBlockStorageArray();
@@ -127,8 +148,14 @@ public final class MeteorPlacement {
         if (!FixConfig.meteorBatchResend || world.playerEntities == null || world.playerEntities.isEmpty()) {
             return;
         }
+        boolean logged = false;
         for (Chunk chunk : chunks.values()) {
-            S21PacketChunkData packet = new S21PacketChunkData(chunk, true, 0);
+            S21PacketChunkData packet = new S21PacketChunkData(chunk, true, FULL_SECTION_MASK);
+            if (!logged) {
+                logged = true;
+                LOG.info("[HorizonFix] 坠星区块重发：{} 个区块，首包 {}", Integer.valueOf(chunks.size()),
+                        packet.serialize());
+            }
             int centerX = (chunk.xPosition << 4) + 8;
             int centerZ = (chunk.zPosition << 4) + 8;
             for (Object entry : world.playerEntities) {
@@ -154,5 +181,15 @@ public final class MeteorPlacement {
 
     public static int fallbackCount() {
         return fellBack;
+    }
+
+    /** 上一次落点因所在区块取不到而丢弃的方块数，供日志区分「写了」与「静默丢弃」。 */
+    public static int droppedChunkCount() {
+        return droppedNoChunk;
+    }
+
+    /** 上一次落点因 y 越界丢弃的方块数。 */
+    public static int droppedRangeCount() {
+        return droppedRange;
     }
 }
