@@ -9,6 +9,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.play.server.S21PacketChunkData;
+import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
@@ -134,7 +135,17 @@ public final class MeteorPlacement {
         return ((long) cx & 0xFFFFFFFFL) << 32 | ((long) cz & 0xFFFFFFFFL);
     }
 
-    /** 结束收集：每个受影响区块重算一次光照，然后向附近玩家重发区块数据。 */
+    /**
+     * 结束收集：每个受影响区块重算一次光照，然后向附近玩家重发区块数据。
+     *
+     * <p>重发必须使用增量语义（{@code forceUpdate=false}）：该标志为真时客户端
+     * {@code NetHandlerPlayClient.handleChunkData} 会先调 {@code doPreChunk(..., true)}，
+     * 由 {@code ChunkProviderClient.loadChunk} 新建一个 {@code Chunk} 顶替旧区块，
+     * 旧区块里的方块实体随之整体丢弃，而服务端并不会跟着补发 {@code S35PacketUpdateTileEntity}，
+     * 于是格雷科技的管道与线缆渲染退化为错误贴图（紫黑格），只能重新进服恢复。
+     * 增量语义下客户端只覆盖方块与光照数组，已有方块实体保留，原版
+     * {@code PlayerManager} 的区块增量更新走的也是这一条路径。</p>
+     */
     public static void flush(World world) {
         Map<Long, Chunk> chunks = dirty;
         dirty = null;
@@ -150,7 +161,7 @@ public final class MeteorPlacement {
         }
         boolean logged = false;
         for (Chunk chunk : chunks.values()) {
-            S21PacketChunkData packet = new S21PacketChunkData(chunk, true, FULL_SECTION_MASK);
+            S21PacketChunkData packet = new S21PacketChunkData(chunk, false, FULL_SECTION_MASK);
             if (!logged) {
                 logged = true;
                 LOG.info("[HorizonFix] 坠星区块重发：{} 个区块，首包 {}", Integer.valueOf(chunks.size()),
@@ -167,6 +178,9 @@ public final class MeteorPlacement {
                     continue;
                 }
                 if (player.getDistanceSq((double) centerX, player.posY, (double) centerZ) > 262144.0D) {
+                    continue;
+                }
+                if (!player.loadedChunks.contains(new ChunkCoordIntPair(chunk.xPosition, chunk.zPosition))) {
                     continue;
                 }
                 player.playerNetServerHandler.sendPacket(packet);

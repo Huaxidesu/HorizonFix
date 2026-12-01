@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.12.1**（最新） | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
+| **1.12.2**（最新） | GTNH 2.9.2 | 修复 1.12.1 未覆盖的**坠星后落点区块内管道与线缆变成紫黑格、必须重新进服才恢复**：区块重发包此前以 `forceUpdate=true` 发送，客户端 `NetHandlerPlayClient.handleChunkData` 会先 `doPreChunk(..., true)`，由 `ChunkProviderClient.loadChunk` 新建 `Chunk` 顶替旧区块，旧区块内所有方块实体被整体丢弃；服务端不补发 `S35PacketUpdateTileEntity`，格雷科技的管道与线缆因失去 `mMetaTileEntity` 绑定而渲染为错误贴图。改为增量语义 `forceUpdate=false`，客户端只覆盖方块与光照数组、保留已有方块实体（原版 `PlayerManager` 的区块增量更新同此路径），并只向真正跟踪该区块的玩家发送 |
+| **1.12.1** | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
 | **1.12.0** | GTNH 2.9.2 | 新增**血魔法坠星落点批量写入与爆炸射线跳过**（`meteor`）：半径 22 的坠星原本逐块调用 `placeBlockAt`（约四万八千次带邻居通知的写入、各自一次光照重算与客户端刷新），并在落点前构造威力 88 的爆炸（37 万至 69 万次方块射线，产物在默认配置下被整体丢弃）。改为直写区块段、每区块统一重光照与一次区块重发，爆炸只结算实体伤害。镜像实测单次落点耗时由 4638 ms 降至 147 ms（约 30 倍），MSPT 峰值由 1170 ms 降至 57 ms |
 | **1.11.0** | GTNH 2.9.2 | 新增 **EnderIO 物品导管外部容器失效防护**（`enderioConduitNpe`）：导管指向的容器被替换为非容器方块后，`transferItems()` 首行解引用空容器，导致服务器 tick 抛空指针并停服；守卫在入口判定失效并跳过本次抽取 |
 | **1.10.0** | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
@@ -118,6 +119,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - **爆炸射线的开销**：`Explosion.doExplosionA` 固定发射 1352 条射线，每条按 `size × (0.7~1.3) / 0.225` 步进；威力 88 时约 37 万至 69 万次 `getBlock` 与 `getExplosionResistance`。但 `doExplosionA` 内部不引用 `isSmoking`，射线结果只在 `doExplosionB` 的方块破坏分支被消费；镜像 `config/AWWayOfTime.cfg` 的 `doMeteorsDestroyBlocks` 为 `false`，五个试剂配置也没有 `invertExplosionBlockDamage`，因此射线产物 100% 丢弃。
 - **方块写入的开销**：`placeBlockAt` 以 `flags = 3` 调用 `World.setBlock`，每块触发六个邻居的 `onNeighborBlockChange`（Crucible 每次外包一层可取消的 `BlockPhysicsEvent`）、两次光照更新与一次单点客户端刷新；`setGTOresNaturalIfNeeded` 还会对同一格再写一次 `setBlock` 并再算一遍光照。
 - **实现**（`MeteorPlacement`）：落点位置在循环中已判定为空气，因此不存在需要破坏旧方块或清理旧方块实体的情形。改为直接写 `ExtendedBlockStorage` 的方块数组与元数据数组，记录受影响区块，收尾时每区块执行一次 `generateSkylightMap` 与 `setChunkModified`，并按 512 格范围向玩家重发 `S21PacketChunkData`。带方块实体的方块回落原版慢路径。
+- **重发语义必须为增量**（1.12.2）：区块重发包用 `forceUpdate=false`。该标志为真时客户端 `NetHandlerPlayClient.handleChunkData` 先 `doPreChunk(x, z, true)`，`ChunkProviderClient.loadChunk` 会新建 `Chunk` 顶替旧区块，旧区块内的方块实体全部丢弃；服务端此时不补发 `S35PacketUpdateTileEntity`，格雷科技的管道与线缆失去 `mMetaTileEntity` 绑定，渲染退化为错误贴图（紫黑格），只能重新进服恢复。增量语义下客户端只覆盖方块与光照数组、保留已有方块实体，与原版 `PlayerManager` 的区块增量更新一致。发送范围另加「玩家已加载该区块」判定。
 - **爆炸实现**（`MeteorBlast`）：跳过射线，按原版公式 `(d*d+d)/2*8*size+1` 结算实体伤害（`d` 由距离比与可选遮蔽系数得出），保留 `DamageSource.setExplosionSource`、`EnchantmentProtection.func_92092_a` 击退、`ForgeEventFactory.onExplosionStart` 与 `S27PacketExplosion` 客户端反馈。`meteor.occlusion` 打开时按原版做法采样方块密度，关闭时视为全通（开阔地形无需采样）。
 - **保留的对外行为**：`ForgeEventFactory.onExplosionStart` 与 `onExplosionDetonate` 照常派发，`ExplosionEvent` 的取消语义与监听顺序不变；客户端仍收到 `S27PacketExplosion`。与原版的差异只在于 `affectedBlockPositions` 为空（原版在 `doMeteorsDestroyBlocks=false` 时该列表同样被丢弃）。
 - **性能实测**（GTNH 2.9.2 生产服镜像，主世界 y=220，半径 22 落点各 6 次，互不重叠的坐标）：关闭时单次 3125–5591 ms（均值 4638 ms），MSPT 峰值 1170 ms；开启时 93–221 ms（均值 147 ms），MSPT 峰值 57 ms。批量路径写入 47833–95666 块，回落慢路径 0 块。
