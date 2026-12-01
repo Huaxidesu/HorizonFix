@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.11.0**（最新） | GTNH 2.9.2 | 新增 **EnderIO 物品导管外部容器失效防护**（`enderioConduitNpe`）：导管指向的容器被替换为非容器方块后，`transferItems()` 首行解引用空容器，导致服务器 tick 抛空指针并停服；守卫在入口判定失效并跳过本次抽取 |
+| **1.12.0**（最新） | GTNH 2.9.2 | 新增**血魔法坠星落点批量写入与爆炸射线跳过**（`meteor`）：半径 22 的坠星原本逐块调用 `placeBlockAt`（约四万八千次带邻居通知的写入、各自一次光照重算与客户端刷新），并在落点前构造威力 88 的爆炸（37 万至 69 万次方块射线，产物在默认配置下被整体丢弃）。改为直写区块段、每区块统一重光照与一次区块重发，爆炸只结算实体伤害。镜像实测单次落点耗时由 4638 ms 降至 155 ms（约 30 倍），MSPT 峰值由 1170 ms 降至 341 ms |
+| **1.11.0** | GTNH 2.9.2 | 新增 **EnderIO 物品导管外部容器失效防护**（`enderioConduitNpe`）：导管指向的容器被替换为非容器方块后，`transferItems()` 首行解引用空容器，导致服务器 tick 抛空指针并停服；守卫在入口判定失效并跳过本次抽取 |
 | **1.10.0** | GTNH 2.9.2 | 新增**Opis 按需采集与使用播报**（`opisBroadcast` / `opisOnDemand`）：无人使用时停用 Opis 的四个实时分析段；玩家实际使用 Opis 时公屏提示，此后每 5 分钟播报一次累计时长；新增 `/horizonfix opis` 汇总当前全部采样与录制状态 |
 | **1.9.0** | GTNH 2.9.1+（默认）<br>GTNH 2.9.0（可选） | 新增**主线程停顿保活**（`keepalive`）：主线程被大型爆炸、存档写入等操作阻塞期间，由守护线程直接向每个玩家的 Netty 通道补发心跳，避免客户端 20 秒读超时导致的集体掉线 |
 | **1.8.0** | 同上 | 新增 Crucible 传送门区块加载死锁修复（`crucible.portalFix`），解决 Hodgepodge `preventEntityChunkLoading=true` 下进入地狱门卡死主线程的问题 |
@@ -34,6 +35,7 @@
 
 | 模块 | 解决的问题 | 配置节 |
 |---|---|---|
+| **坠星落点批量写入** | 血魔法坠星一次性落满约四万八千块，逐块写入与逐块光照重算挤在同一 tick，造成秒级卡顿与集体掉线 | `meteor` |
 | **Opis 使用播报与按需采集** | Opis 无人使用时不再常驻占用算力；玩家开启 Opis 时公屏提示，并按每名玩家每 5 分钟播报累计时长 | `opisBroadcast` / `opisOnDemand` |
 | **EnderIO 导管空容器防护** | 外部容器失效后物品导管每 tick 抛空指针并中断服务器 tick | `enderioConduitNpe` |
 | **主线程停顿保活** | 主线程长时间停顿时维持玩家连接，防止客户端读超时导致的集体掉线 | `keepalive` |
@@ -108,7 +110,22 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - `MrTJPCore`：活跃区块集合仅加入已加载区块，防止触发额外区块载入（`blockUpdate`）。
 - `EnderIO`：物品导管指向的外部容器失效时跳过本次抽取（`enderioConduitNpe`）。
 
-### 6. EnderIO 物品导管空容器防护（`enderioConduitNpe`）
+### 6. 坠星落点批量写入与爆炸射线跳过（`meteor`）
+
+血魔法的坠星仪式（`Meteor.createMeteorImpact`）在同一个 tick 内做两件重活：先以「半径 × 4」的威力构造爆炸（半径 22 时威力 88），再对球体范围内每一格空气调用 `ItemBlock.placeBlockAt` 落矿。半径 22 的球体有 47833 个候选格，全部落在同一 tick 内。
+
+- **爆炸射线的开销**：`Explosion.doExplosionA` 固定发射 1352 条射线，每条按 `size × (0.7~1.3) / 0.225` 步进；威力 88 时约 37 万至 69 万次 `getBlock` 与 `getExplosionResistance`。但 `doExplosionA` 内部不引用 `isSmoking`，射线结果只在 `doExplosionB` 的方块破坏分支被消费；镜像 `config/AWWayOfTime.cfg` 的 `doMeteorsDestroyBlocks` 为 `false`，五个试剂配置也没有 `invertExplosionBlockDamage`，因此射线产物 100% 丢弃。
+- **方块写入的开销**：`placeBlockAt` 以 `flags = 3` 调用 `World.setBlock`，每块触发六个邻居的 `onNeighborBlockChange`（Crucible 每次外包一层可取消的 `BlockPhysicsEvent`）、两次光照更新与一次单点客户端刷新；`setGTOresNaturalIfNeeded` 还会对同一格再写一次 `setBlock` 并再算一遍光照。
+- **实现**（`MeteorPlacement`）：落点位置在循环中已判定为空气，因此不存在需要破坏旧方块或清理旧方块实体的情形。改为直接写 `ExtendedBlockStorage` 的方块数组与元数据数组，记录受影响区块，收尾时每区块执行一次 `generateSkylightMap` 与 `setChunkModified`，并按 512 格范围向玩家重发 `S21PacketChunkData`。带方块实体的方块回落原版慢路径。
+- **爆炸实现**（`MeteorBlast`）：跳过射线，按原版公式 `(d*d+d)/2*8*size+1` 结算实体伤害（`d` 由距离比与可选遮蔽系数得出），保留 `DamageSource.setExplosionSource`、`EnchantmentProtection.func_92092_a` 击退、`ForgeEventFactory.onExplosionStart` 与 `S27PacketExplosion` 客户端反馈。`meteor.occlusion` 打开时按原版做法采样方块密度，关闭时视为全通（开阔地形无需采样）。
+- **保留的对外行为**：`ForgeEventFactory.onExplosionStart` 与 `onExplosionDetonate` 照常派发，`ExplosionEvent` 的取消语义与监听顺序不变；客户端仍收到 `S27PacketExplosion`。与原版的差异只在于 `affectedBlockPositions` 为空（原版在 `doMeteorsDestroyBlocks=false` 时该列表同样被丢弃）。
+- **性能实测**（GTNH 2.9.2 生产服镜像，主世界 y=220，半径 22 落点各 6 次，互不重叠的坐标）：关闭时单次 3125–5591 ms（均值 4638 ms），MSPT 峰值 1170 ms；开启时 93–221 ms（均值 147 ms），MSPT 峰值 57 ms。批量路径写入 47833–95666 块，回落慢路径 0 块。
+- **伤害验收**（同一镜像，半径 3 落点，威力 12，落点位于出生点已加载区块）：骷髅以 `NoGravity` 固定在落点上方，距离 0.71 格命中 88 点伤害当场死亡，距离 9.01 格预测 14 点、实测由 40 降至 23，距离 12.46 格在威力圈外血量不变。假玩家（`EntityPlayerMP`）距离 2 格时被判定死亡、距离 13 格时不受伤。伤害公式、距离衰减与圈外免疫三项均与原版一致。
+- **验收注意**：落点或测试实体若位于未加载区块，`getEntitiesWithinAABBExcludingEntity` 返回空列表，看上去像「伤害失效」，实际是该区块未参与实体扫描。假玩家还需等登录无敌计时结束（约 3 秒）后才可受伤，`capabilities.disableDamage` 需通过 `bot.mortal` 关闭。
+
+---
+
+### 7. EnderIO 物品导管空容器防护（`enderioConduitNpe`）
 
 EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中重算 `inv` 字段，位置上的方块不是容器时该字段被置为 `null`；而 `isInvalid()` 只比较 `connectedTileEntity`，位置未变时恒为 `false`，`onTick()` 的重查守卫因此永不触发。此后每 tick 进入 `transferItems()` 首行 `getInventory().getAccessibleSlotsFromSide(...)` 即抛出空指针，异常沿事件总线向上传播，服务器直接退出。
 
@@ -205,6 +222,14 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 |---|---|---|
 | `enabled` | `true` | 物品导管外部容器失效时的抽取拦截总开关；关闭后 `MixinEnderIONetworkedInventory` 不装载 |
 
+### `meteor`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `fastExplosion` | `true` | 跳过坠星爆炸的方块射线，只结算实体伤害；关闭后恢复原版 `createExplosion` |
+| `batchPlacement` | `true` | 坠星落点直写区块段并统一重光照；关闭后恢复逐块 `placeBlockAt` |
+| `batchResend` | `true` | 落点收尾时向 512 格内玩家重发受影响区块；关闭后新方块在客户端下次刷新时才出现 |
+| `occlusion` | `false` | 爆炸伤害是否按未遮挡射线比例缩放；洞穴或掩体内落点建议打开，开阔地形无需 |
+
 ### `extrautils` / `botania` / `mrtjp` / `worldgen`
 | 配置项 | 默认值 | 说明 |
 |---|---|---|
@@ -221,7 +246,7 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.11.0.jar`（或自行构建）。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.12.0.jar`（或自行构建）。
 2. 放入服务端 `mods/` 目录，**客户端无需安装**。
 3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
 
@@ -238,7 +263,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.11.0.jar`。
+产物位于 `build/libs/HorizonFix-1.12.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

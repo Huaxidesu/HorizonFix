@@ -152,6 +152,18 @@ public class FixConfig {
     /** EnderIO 物品导管在外部容器失效时跳过抽取，避免整条 tick 循环被空指针中断。 */
     public static boolean enderioConduitNpeGuard = true;
 
+    /** 坠星爆炸跳过方块射线，只结算实体伤害与击退。 */
+    public static boolean meteorFastExplosion = true;
+
+    /** 坠星落点改为直写区块段，收尾统一重光照。 */
+    public static boolean meteorBatchPlacement = true;
+
+    /** 批量写入后向附近玩家重发区块数据，保证客户端立刻看到新方块。 */
+    public static boolean meteorBatchResend = true;
+
+    /** 坠星爆炸是否按方块遮蔽折算伤害；关闭时密度恒为 1，适合空旷地形。 */
+    public static boolean meteorBlastOcclusion = false;
+
     public static void load(File file) {
         if (file == null) return;
         Configuration cfg = new Configuration(file);
@@ -453,6 +465,32 @@ public class FixConfig {
                             + "conduit connection after the block is replaced with a non-inventory tile entity, "
                             + "so the extraction path dereferenced a null inventory on every tick and the "
                             + "exception aborted the whole server tick loop.");
+            meteorFastExplosion = cfg.getBoolean(
+                    "fastExplosion",
+                    "meteor",
+                    meteorFastExplosion,
+                    "Skip the block-ray pass of the meteor explosion and settle entity damage directly. The rays "
+                            + "cost several hundred thousand block lookups per impact and their result is discarded "
+                            + "unless meteors destroy blocks, which they do not by default.");
+            meteorBatchPlacement = cfg.getBoolean(
+                    "batchPlacement",
+                    "meteor",
+                    meteorBatchPlacement,
+                    "Write meteor blocks straight into the chunk sections instead of calling setBlock per block, "
+                            + "then relight each affected chunk once. A radius 22 impact otherwise places about "
+                            + "48000 blocks with one neighbour notification and one light update each.");
+            meteorBatchResend = cfg.getBoolean(
+                    "batchResend",
+                    "meteor",
+                    meteorBatchResend,
+                    "Resend the affected chunks to nearby players after a batched meteor impact so the new blocks "
+                            + "show up immediately instead of on the next chunk refresh.");
+            meteorBlastOcclusion = cfg.getBoolean(
+                    "occlusion",
+                    "meteor",
+                    meteorBlastOcclusion,
+                    "Scale meteor blast damage by the share of unobstructed rays, as the vanilla explosion does. "
+                            + "Turn this on for impacts inside caves or under cover; open terrain does not need it.");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 读取配置失败，全部使用默认值", t);
         } finally {

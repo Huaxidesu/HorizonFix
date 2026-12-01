@@ -113,6 +113,10 @@ public class MixinPlugin implements IMixinConfigPlugin {
         if (FixConfig.enderioConduitNpeGuard && isModPresent("enderio", "crazypants.enderio.conduit.item.NetworkedInventory")) {
             result.add("MixinEnderIONetworkedInventory");
         }
+        if ((FixConfig.meteorFastExplosion || FixConfig.meteorBatchPlacement)
+                && isModPresent("BloodMagic", "WayofTime.alchemicalWizardry.common.summoning.meteor.Meteor")) {
+            result.add("MixinBloodMagicMeteor");
+        }
         LOG.info("[HorizonFix] 适配 mixin 已启用 {} 项：{}", result.size(), result);
         return result;
     }
