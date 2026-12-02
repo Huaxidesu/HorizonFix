@@ -117,14 +117,6 @@ public class MixinPlugin implements IMixinConfigPlugin {
                 && isModPresent("BloodMagic", "WayofTime.alchemicalWizardry.common.summoning.meteor.Meteor")) {
             result.add("MixinBloodMagicMeteor");
         }
-        if (FixConfig.ae2fcFluidSyncGuard && isModPresent("ae2fc", "com.glodblock.github.FluidCraft")) {
-            // 三处容器的发包代码同构，逐个挂载；缺少任何一个都只影响对应的界面
-            result.add("MixinAe2fcContainerFluidInterface");
-            result.add("MixinAe2fcContainerIngredientBuffer");
-            result.add("MixinAe2fcFluidConfigurable");
-        } else if (FixConfig.ae2fcFluidSyncGuard) {
-            LOG.info("[HorizonFix] 未检测到 ae2fc，流体同步守卫不加载");
-        }
         LOG.info("[HorizonFix] 适配 mixin 已启用 {} 项：{}", result.size(), result);
         return result;
     }

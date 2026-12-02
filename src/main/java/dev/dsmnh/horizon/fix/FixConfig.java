@@ -164,18 +164,6 @@ public class FixConfig {
     /** 坠星爆炸是否按方块遮蔽折算伤害；关闭时密度恒为 1，适合空旷地形。 */
     public static boolean meteorBlastOcclusion = false;
 
-    /** AE2FC 流体接口等容器每次同步都向每个观察者重发整份流体表，拦住重复与阻塞的发送。 */
-    public static boolean ae2fcFluidSyncGuard = true;
-
-    /** 同一玩家两次流体同步之间的最小间隔（tick），0 表示不节流。 */
-    public static int ae2fcFluidSyncMinTicks = 2;
-
-    /** 单次发送耗时达到该值（毫秒）即判定为阻塞，向该玩家停发一段时间。 */
-    public static int ae2fcFluidSyncStallMs = 200;
-
-    /** 判定阻塞后向该玩家停发的 tick 数。 */
-    public static int ae2fcFluidSyncCooldownTicks = 100;
-
     public static void load(File file) {
         if (file == null) return;
         Configuration cfg = new Configuration(file);
@@ -503,37 +491,6 @@ public class FixConfig {
                     meteorBlastOcclusion,
                     "Scale meteor blast damage by the share of unobstructed rays, as the vanilla explosion does. "
                             + "Turn this on for impacts inside caves or under cover; open terrain does not need it.");
-            ae2fcFluidSyncGuard = cfg.getBoolean(
-                    "enabled",
-                    "ae2fcFluidSync",
-                    ae2fcFluidSyncGuard,
-                    "Skip redundant and blocking fluid sync packets sent by the ae2fc fluid interface containers. "
-                            + "They rebuild the whole fluid map and send it to every viewer on each container tick, "
-                            + "and a single write that blocks the server thread stalls the server until the watchdog "
-                            + "shuts it down.");
-            ae2fcFluidSyncMinTicks = cfg.getInt(
-                    "minTicks",
-                    "ae2fcFluidSync",
-                    ae2fcFluidSyncMinTicks,
-                    0,
-                    200,
-                    "Minimum number of ticks between two fluid sync packets for the same player. 0 disables the "
-                            + "throttle and leaves only the duplicate check.");
-            ae2fcFluidSyncStallMs = cfg.getInt(
-                    "stallMs",
-                    "ae2fcFluidSync",
-                    ae2fcFluidSyncStallMs,
-                    50,
-                    10000,
-                    "A single fluid sync send that takes at least this many milliseconds counts as blocking, and "
-                            + "the player stops receiving fluid sync packets for cooldownTicks.");
-            ae2fcFluidSyncCooldownTicks = cfg.getInt(
-                    "cooldownTicks",
-                    "ae2fcFluidSync",
-                    ae2fcFluidSyncCooldownTicks,
-                    10,
-                    12000,
-                    "How many ticks a player stops receiving fluid sync packets after a blocking send.");
         } catch (Throwable t) {
             LOG.warn("[HorizonFix] 读取配置失败，全部使用默认值", t);
         } finally {
