@@ -15,7 +15,7 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.13.0**（最新） | GTNH 2.9.2 | 新增**魔导手册假玩家防护**（`thaumonomiconFakePlayer`）：ProjectRed 方块放置器等自动装置经 Forge 假玩家模拟右键时，Thaumcraft 的 `ItemThaumonomicon` 仍会向该使用者发送 `PacketSyncResearch` / `PacketSyncAspects`，而假玩家没有网络连接，`FMLOutboundHandler` 在取 `playerNetServerHandler` 时抛空指针。Crucible 内置 Netty 的 `EmbeddedChannel` 会暂存该发送异常，并在**同一通道的下一次收包**重抛，因此故障装置一旦触发，随后任何玩家经 `thaumcraft` 通道发包（登录同步、研究台操作）都会被踢下线。补丁在右键入口判定使用者为 `FakePlayer` 时直接返回原物品栈，真人玩家与研究台流程零改动 |
+| **1.13.0**（最新） | GTNH 2.9.2 | 新增**魔导手册假玩家防护**（`thaumonomiconFakePlayer`）：ProjectRed 方块放置器等自动装置经 Forge 假玩家模拟右键时，Thaumcraft 的 `ItemThaumonomicon` 仍会向该使用者发送 `PacketSyncResearch` / `PacketSyncAspects`，而假玩家没有网络连接，`FMLOutboundHandler` 在取 `playerNetServerHandler` 时抛空指针。Crucible 内置 Netty 的 `EmbeddedChannel` 会暂存该发送异常，并在**同一通道的下一次收包**重抛，因此故障装置一旦触发，随后任何玩家经 `thaumcraft` 通道发包（登录同步、研究台操作）都会被踢下线。补丁在右键入口判定使用者为 `FakePlayer` 时直接返回原物品栈，真人玩家与研究台流程零改动。**生产服已升级验证：登录、开手册、研究台操作不再掉线** |
 | **1.12.3** | GTNH 2.9.2 | **级联世界生成诊断改为默认关闭**（`worldgen.enabled` 默认 `false`）：该诊断只输出日志、不改变生成行为，但首次启动默认开启会在排查完卡顿源后长期留在运行服上。需要排查时把 `config/HorizonFix.cfg` 中 `worldgen` 节的 `enabled` 改为 `true` 后重启服务端；启动日志会输出「级联世界生成诊断已注册」或「已关闭」，可据此确认开关状态。**已有 `config/HorizonFix.cfg` 不会自动改值**：Forge 仅在该键缺失时写入默认值，升级后需手动把 `worldgen.enabled` 改为 `false`。 |
 | **1.12.2** | GTNH 2.9.2 | 修复 1.12.1 未覆盖的**坠星后落点区块内管道与线缆变成紫黑格、必须重新进服才恢复**：区块重发包此前以 `forceUpdate=true` 发送，客户端 `NetHandlerPlayClient.handleChunkData` 会先 `doPreChunk(..., true)`，由 `ChunkProviderClient.loadChunk` 新建 `Chunk` 顶替旧区块，旧区块内所有方块实体被整体丢弃；服务端不补发 `S35PacketUpdateTileEntity`，格雷科技的管道与线缆因失去 `mMetaTileEntity` 绑定而渲染为错误贴图。改为增量语义 `forceUpdate=false`，客户端只覆盖方块与光照数组、保留已有方块实体（原版 `PlayerManager` 的区块增量更新同此路径），并只向真正跟踪该区块的玩家发送 |
 | **1.12.1** | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
@@ -123,9 +123,21 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - **加载条件**：配置开关为真且探测到 Thaumcraft 时装载；`@Pseudo` 保证未安装 Thaumcraft 时不会因目标类缺失而报错。
 - **能力边界**：只覆盖手册这一条发包路径。其他模组对假玩家发包导致的同通道异常不受影响。
 
-回归验证请在隔离测试服进行：让 ProjectRed 放置器反复使用手册，同时用真人账号登录、打开手册、在研究台放置和合成要素。检查手册未被消耗、真人研究正常同步、日志中没有源自放置器的 `ItemThaumonomicon → sendTo → selectNetworks` 空指针。关闭开关或移除 Thaumcraft 时该补丁不应装载。
+#### 验证状态
 
-离线验证通道异常传递（Windows，在仓库根目录使用 JDK 8，按需替换 Crucible 路径）。该实验仅验证 Netty 行为，不加载 Mixin，不能代替联机测试。
+生产服已升级到 1.13.0 并完成线上验证：**玩家登录、打开手册、在研究台操作不再被踢下线**，原先每日数十次的 `channel thaumcraft` 空指针断连随之消失。修复前受影响的玩家共 8 名（`linsshi` 34 次、`Yuan09QWQ` 15 次、`HelianthusCaz` 12 次，另有 `Allure_Max`、`ShiABCda`、`Huaxidesu`、`LOVELYhamste`、`Sen1041`）。
+
+已确认的主症状（真人被踢）已消除。以下三项尚未单独核对，需要时按后述步骤补测：
+
+- 假玩家使用手册后手册未被消耗（预期返回原物品栈）
+- 关闭 `thaumonomiconFakePlayer.enabled` 后补丁不装载
+- 启动日志出现 `MixinThaumonomicon`（启用项由 9 项变为 10 项）
+
+补测方法：让 ProjectRed 放置器反复使用手册，同时用真人账号登录、打开手册、在研究台放置和合成要素；检查手册未被消耗、真人研究正常同步、日志中没有源自放置器的 `ItemThaumonomicon → sendTo → selectNetworks` 空指针。移除 Thaumcraft 时该补丁同样不应装载。
+
+#### 离线验证
+
+通道异常传递的离线实验（Windows，在仓库根目录使用 JDK 8，按需替换 Crucible 路径）。该实验仅验证 Netty 行为，不加载 Mixin，不能代替联机测试。
 
 ```bat
 javac -proc:none -cp "..\gtnh1\server\Crucible.jar" -d "%TEMP%" src\test\manual\ThaumcraftChannelReplay.java
