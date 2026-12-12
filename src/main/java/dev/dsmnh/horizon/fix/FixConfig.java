@@ -149,6 +149,9 @@ public class FixConfig {
     /** Opis 按需采集：无人使用时停用实时分析段。 */
     public static boolean opisOnDemandEnabled = true;
 
+    /** 假玩家没有可接收魔导手册研究同步包的客户端。 */
+    public static boolean thaumonomiconFakePlayer = true;
+
     /** EnderIO 物品导管在外部容器失效时跳过抽取，避免整条 tick 循环被空指针中断。 */
     public static boolean enderioConduitNpeGuard = true;
 
@@ -457,6 +460,11 @@ public class FixConfig {
                     "Keep Opis idle until someone actually needs it. While nobody has a window open, no sampling "
                             + "runs and no request is pending, the four realtime profiling sections are detached, "
                             + "which is what keeps an unused Opis near zero cost.");
+            thaumonomiconFakePlayer = cfg.getBoolean(
+                    "enabled",
+                    "thaumonomiconFakePlayer",
+                    thaumonomiconFakePlayer,
+                    "Skip Thaumonomicon use by Forge fake players to avoid sending research packets without a connection.");
             enderioConduitNpeGuard = cfg.getBoolean(
                     "enabled",
                     "enderioConduitNpe",

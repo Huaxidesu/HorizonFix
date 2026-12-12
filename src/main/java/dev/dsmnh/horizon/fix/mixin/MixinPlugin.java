@@ -85,6 +85,10 @@ public class MixinPlugin implements IMixinConfigPlugin {
                 result.add("MixinExtraUtilsTrashCan");
             }
         }
+        if (FixConfig.thaumonomiconFakePlayer
+                && isModPresent("Thaumcraft-", "thaumcraft.common.items.relics.ItemThaumonomicon")) {
+            result.add("MixinThaumonomicon");
+        }
         if (FixConfig.botaniaSpecialFlower && isModPresent("Botania", "vazkii.botania.common.block.BlockSpecialFlower")) {
             result.add("MixinBotaniaSpecialFlower");
         }
