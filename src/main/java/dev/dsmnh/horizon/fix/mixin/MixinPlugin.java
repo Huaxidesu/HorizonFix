@@ -12,10 +12,6 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 import net.minecraft.launchwrapper.Launch;
 
-import cpw.mods.fml.common.FMLCommonHandler;
-import cpw.mods.fml.relauncher.FMLLaunchHandler;
-import cpw.mods.fml.relauncher.Side;
-
 import dev.dsmnh.horizon.fix.FixConfig;
 
 /**
@@ -77,15 +73,6 @@ public class MixinPlugin implements IMixinConfigPlugin {
         LOG.info("[HorizonFix] mixin 探测 minecraftHome={} user.dir={}",
                 Launch.minecraftHome, System.getProperty("user.dir"));
         List<String> result = new ArrayList<String>();
-        if (isPhysicalClient()) {
-            // 客户端只加载渲染器防护，不加载面向服务端逻辑的 mixin。
-            if (FixConfig.randomThingsIconNpeGuard
-                    && isModPresent("RandomThings", "lumien.randomthings.Blocks.EnergyDistributors.BlockEnergyDistributor")) {
-                result.add("MixinRandomThingsEnergyDistributor");
-            }
-            LOG.info("[HorizonFix] 客户端适配 mixin 已启用 {} 项：{}", result.size(), result);
-            return result;
-        }
         if (isModPresent("ExtraUtilities", "com.rwtema.extrautils.EventHandlerServer")) {
             if (FixConfig.extraUtilsDivisionSigil) {
                 result.add("MixinExtraUtilsActivationRitual");
@@ -156,21 +143,6 @@ public class MixinPlugin implements IMixinConfigPlugin {
         } catch (Throwable ignored) {
         }
         return false;
-    }
-
-    /** 通过 FML 启动处理器已识别的物理端判断；此时 FMLCommonHandler 可能尚未完成实例化。 */
-    private static boolean isPhysicalClient() {
-        try {
-            if (FMLLaunchHandler.side() == Side.CLIENT) {
-                return true;
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            return FMLCommonHandler.instance().getSide() == Side.CLIENT;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     /** 优先按类路径资源判定；启动早期 jar 尚未加入类路径时回退到多个候选 mods 目录。 */
