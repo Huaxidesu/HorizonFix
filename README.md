@@ -2,7 +2,7 @@
 
 面向 GTNH（1.7.10）混合服务端（Crucible / Thermos）的服务端修复与防护模组合集。
 
-- **纯服务端运行**：`acceptableRemoteVersions = "*"`，客户端无需安装。
+- **服务端修复为主，1.14.0 起支持一个客户端渲染防护**：服务端修复仍只需在服务端安装；RandomThings 能量分配器渲染判空（`randomThingsIconNpe`）只在物理客户端加载，需要把同一 JAR 安装到客户端。未安装客户端的服务器功能不受影响。
 - **模块化开关**：所有功能均可在 `config/HorizonFix.cfg` 中独立开关，关闭后对应监听器与 Mixin 不加载，无额外运行开销。
 - **无侵入回滚**：不修改存档数据，移除 jar 即完全回滚。
 - **前置依赖**：运行期需具备 Mixin 环境（GTNH 2.9.0+ 自带的 UniMixins 已包含）。
@@ -15,7 +15,8 @@
 
 | 版本 | 整合包兼容性 | 主要变更 |
 |---|---|---|
-| **1.13.0**（最新） | GTNH 2.9.2 | 新增**魔导手册假玩家防护**（`thaumonomiconFakePlayer`）：ProjectRed 方块放置器等自动装置经 Forge 假玩家模拟右键时，Thaumcraft 的 `ItemThaumonomicon` 仍会向该使用者发送 `PacketSyncResearch` / `PacketSyncAspects`，而假玩家没有网络连接，`FMLOutboundHandler` 在取 `playerNetServerHandler` 时抛空指针。Crucible 内置 Netty 的 `EmbeddedChannel` 会暂存该发送异常，并在**同一通道的下一次收包**重抛，因此故障装置一旦触发，随后任何玩家经 `thaumcraft` 通道发包（登录同步、研究台操作）都会被踢下线。补丁在右键入口判定使用者为 `FakePlayer` 时直接返回原物品栈，真人玩家与研究台流程零改动。**生产服已升级验证：登录、开手册、研究台操作不再掉线** |
+| **1.14.0**（最新） | GTNH 2.9.2 客户端 | 新增 **RandomThings 能量分配器渲染防护**（`randomThingsIconNpe`，仅物理客户端加载）：`BlockEnergyDistributor.getIcon(IBlockAccess, ...)` 在区块网格重建期间直接读取 `te.facing`，当 `getTileEntity` 返回空或朝向尚未初始化时抛出空指针并终止客户端区块构建线程，表现为跨服或切维度瞬间客户端崩溃。Mixin 在方法入口判空，异常状态回退到侧面图标；正常状态下的正面/侧面选择逻辑不变。**测试环境验证：原版 v148 与新补丁均复现，安装本防护后 Huaxidesu 在 70 个后端假玩家负载下完成 tks↔sjd 往返且不再崩溃** |
+| **1.13.0** | GTNH 2.9.2 | 新增**魔导手册假玩家防护**（`thaumonomiconFakePlayer`）：ProjectRed 方块放置器等自动装置经 Forge 假玩家模拟右键时，Thaumcraft 的 `ItemThaumonomicon` 仍会向该使用者发送 `PacketSyncResearch` / `PacketSyncAspects`，而假玩家没有网络连接，`FMLOutboundHandler` 在取 `playerNetServerHandler` 时抛空指针。Crucible 内置 Netty 的 `EmbeddedChannel` 会暂存该发送异常，并在**同一通道的下一次收包**重抛，因此故障装置一旦触发，随后任何玩家经 `thaumcraft` 通道发包（登录同步、研究台操作）都会被踢下线。补丁在右键入口判定使用者为 `FakePlayer` 时直接返回原物品栈，真人玩家与研究台流程零改动。**生产服已升级验证：登录、开手册、研究台操作不再掉线** |
 | **1.12.3** | GTNH 2.9.2 | **级联世界生成诊断改为默认关闭**（`worldgen.enabled` 默认 `false`）：该诊断只输出日志、不改变生成行为，但首次启动默认开启会在排查完卡顿源后长期留在运行服上。需要排查时把 `config/HorizonFix.cfg` 中 `worldgen` 节的 `enabled` 改为 `true` 后重启服务端；启动日志会输出「级联世界生成诊断已注册」或「已关闭」，可据此确认开关状态。**已有 `config/HorizonFix.cfg` 不会自动改值**：Forge 仅在该键缺失时写入默认值，升级后需手动把 `worldgen.enabled` 改为 `false`。 |
 | **1.12.2** | GTNH 2.9.2 | 修复 1.12.1 未覆盖的**坠星后落点区块内管道与线缆变成紫黑格、必须重新进服才恢复**：区块重发包此前以 `forceUpdate=true` 发送，客户端 `NetHandlerPlayClient.handleChunkData` 会先 `doPreChunk(..., true)`，由 `ChunkProviderClient.loadChunk` 新建 `Chunk` 顶替旧区块，旧区块内所有方块实体被整体丢弃；服务端不补发 `S35PacketUpdateTileEntity`，格雷科技的管道与线缆因失去 `mMetaTileEntity` 绑定而渲染为错误贴图。改为增量语义 `forceUpdate=false`，客户端只覆盖方块与光照数组、保留已有方块实体（原版 `PlayerManager` 的区块增量更新同此路径），并只向真正跟踪该区块的玩家发送 |
 | **1.12.1** | GTNH 2.9.2 | 修复 1.12.0 引入的**坠星后区块在客户端消失**：落点重发用的区块包掩码被写成 0，客户端 `Chunk.fillChunk` 在掩码位为 0 时会把该区块的 16 个段全部置空，表现为区块在游戏内不可见、必须重新进服才恢复；改为全段掩码 `0xFFFF`（与原版首包 `S26PacketMapChunkBulk` 一致），并在日志中打印首个重发包的段掩码便于核对。另把「写入完成」日志补齐区块缺失与越界丢弃计数、落点坐标与维度 |
@@ -42,6 +43,7 @@
 | **坠星落点批量写入** | 血魔法坠星一次性落满约四万八千块，逐块写入与逐块光照重算挤在同一 tick，造成秒级卡顿与集体掉线 | `meteor` |
 | **Opis 使用播报与按需采集** | Opis 无人使用时不再常驻占用算力；玩家开启 Opis 时公屏提示，并按每名玩家每 5 分钟播报累计时长 | `opisBroadcast` / `opisOnDemand` |
 | **EnderIO 导管空容器防护** | 外部容器失效后物品导管每 tick 抛空指针并中断服务器 tick | `enderioConduitNpe` |
+| **RandomThings 能量分配器渲染防护** | 区块构建时 TE/朝向为空导致客户端渲染线程 NPE，切服瞬间客户端崩溃 | `randomThingsIconNpe`（客户端） |
 | **主线程停顿保活** | 主线程长时间停顿时维持玩家连接，防止客户端读超时导致的集体掉线 | `keepalive` |
 | **Crucible 传送门死锁修复** | 修复 Crucible 绕过 Hodgepodge `findingSpawnPoint` 保护导致的传送门卡死 | `crucible` |
 | **AE2 存储总线与抽屉防护** | 禁止存储总线轮询抽屉管理器导致 TPS 下降，并在放置时触发爆炸惩罚 | `ae2` |
@@ -113,6 +115,7 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 - `Botania`：特殊花在无 TileEntity 位置查询亮度时防御 NPE（`specialFlower`）。
 - `MrTJPCore`：活跃区块集合仅加入已加载区块，防止触发额外区块载入（`blockUpdate`）。
 - `EnderIO`：物品导管指向的外部容器失效时跳过本次抽取（`enderioConduitNpe`）。
+- `RandomThings`（仅物理客户端）：能量分配器渲染时 TE 或 `facing` 为空，回退侧面图标（`randomThingsIconNpe`）。
 - `Thaumcraft`：假玩家使用魔导手册时直接返回原物品栈，跳过研究同步与要素同步发包（`thaumonomiconFakePlayer`）。
 
 #### Thaumcraft 魔导手册假玩家防护（`thaumonomiconFakePlayer`）
@@ -143,6 +146,14 @@ AE2 存储总线贴在抽屉管理器（`TileEntityController` / `TileEntitySlav
 javac -proc:none -cp "..\gtnh1\server\Crucible.jar" -d "%TEMP%" src\test\manual\ThaumcraftChannelReplay.java
 java -cp "%TEMP%;..\gtnh1\server\Crucible.jar" ThaumcraftChannelReplay
 ```
+
+#### RandomThings 能量分配器渲染防护（`randomThingsIconNpe`）
+
+- **成因**：RandomThings 2.7.14 的 `BlockEnergyDistributor.getIcon(IBlockAccess, int, int, int, int)` 直接使用 `IBlockAccess.getTileEntity(x,y,z)` 的返回值并读取 `facing` 字段，没有处理方块实体为 `null` 或朝向尚未初始化的状态。跨服、切维度或区块重建触发区块网格构建时，一旦遇到该状态即在客户端区块构建线程抛出空指针，客户端进程退出；代理侧只看到连接被客户端关闭。
+- **拦截点**：目标方法 `func_149673_e` / `getIcon` 的 `HEAD`。`RandomThingsRenderGuard.hasUsableFacing(TileEntity)` 通过反射读取 `facing`，目标方块实体不存在、字段不存在、无访问权限或字段值为 `null` 时均判定为不可用，返回 `sides` 侧面图标；正常状态保持原有的 `facing.ordinal() == side ? front : sides` 逻辑。
+- **加载条件**：仅物理客户端、配置开关为真且探测到 RandomThings 时加载 `MixinRandomThingsEnergyDistributor`；专用服务端、集成服务器或其他物理端不加载该 mixin。客户端侧只加载这一项渲染防护，HorizonFix 的其余服务端监听器与命令不会注册。
+- **无侵入**：不修改 RandomThings 的 JAR、方块实体或存档数据；移除 HorizonFix 客户端 JAR 即回退到原版行为（也会恢复原版崩溃风险）。不需要把 RandomThings 字段名变成编译期依赖，RandomThings 更新字段名时防护仍会安全回退到侧面图标。
+- **验证**：`RandomThingsRenderGuardTest` 覆盖方块实体为空、`facing` 为空、目标类缺少字段以及跨不同方块实体类的缓存复用。1.14.0 构建（SHA-256 `499d5862a47c7a85ea889e7c3ccbfbcbf0bfcc4de83ba5db5995c59ed4cf2d71`）安装到两个测试客户端并恢复原始 `RandomThings-2.7.14.jar`（不再使用 RandomThings 字节码补丁）后，客户端日志确认只加载 `MixinRandomThingsEnergyDistributor`；Huaxidesu 完成 tks 的 `PERSONAL_DIM_184`（`dim=184`）到 sjd（`dim=0`）的切换，无新崩溃报告；ttest 完成 `sjd → tks → sjd` 往返。
 
 ### 6. 坠星落点批量写入与爆炸射线跳过（`meteor`）
 
@@ -257,6 +268,11 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 |---|---|---|
 | `enabled` | `true` | 物品导管外部容器失效时的抽取拦截总开关；关闭后 `MixinEnderIONetworkedInventory` 不装载 |
 
+### `randomThingsIconNpe`
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | RandomThings 能量分配器渲染时对缺失方块实体与空朝向做判空的总开关；仅物理客户端加载，关闭后 `MixinRandomThingsEnergyDistributor` 不装载。未安装 RandomThings 时同样不装载 |
+
 ### `thaumonomiconFakePlayer`
 | 键 | 默认值 | 说明 |
 |---|---|---|
@@ -286,9 +302,9 @@ EnderIO 的 `NetworkedInventory` 在构造时与每次 `updateInventory()` 中�
 
 ## 安装与回滚
 
-1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.13.0.jar`（或自行构建）。
-2. 放入服务端 `mods/` 目录，**客户端无需安装**。
-3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`。
+1. 从 [Releases](https://github.com/Huaxidesu/HorizonFix/releases) 下载 `HorizonFix-1.14.0.jar`（或自行构建）。
+2. 服务端修复：放入服务端 `mods/` 目录。客户端渲染防护：把同一 JAR 放入客户端 `mods/` 目录。仅安装服务端时 `MixinRandomThingsEnergyDistributor` 不加载，其余服务端修复正常生效。
+3. 重启服务端，确认日志出现 `[HorizonFix] 适配 mixin 已启用`；客户端启动日志出现 `[HorizonFix] 客户端适配 mixin 已启用` 且包含 `MixinRandomThingsEnergyDistributor`。
 
 **回滚**：删除服务端 `mods/` 中的 jar 并重启即可；如需清理数据，可一并删除 `config/HorizonFix.cfg`、`config/HorizonFix-graves.txt` 与 `config/HorizonFix-returns.dat`。
 
@@ -303,7 +319,7 @@ export JAVA_HOME=<JDK 8 路径>
 ./gradlew.in build
 ```
 
-产物位于 `build/libs/HorizonFix-1.13.0.jar`。
+产物位于 `build/libs/HorizonFix-1.14.0.jar`。
 
 > **注意事项**：
 > - `manifest` 中禁止添加 `ModSide` 属性，否则 GTNH 的 JarJar 在 Java 17+ 环境下读取该属性会抛出 `IllegalAccessError`。

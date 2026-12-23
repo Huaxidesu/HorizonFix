@@ -53,12 +53,19 @@ public class HorizonFix {
     public void preInit(FMLPreInitializationEvent event) {
         File file = new File(event.getModConfigurationDirectory(), "HorizonFix.cfg");
         FixConfig.load(file);
+        if (isPhysicalClient()) {
+            LOG.info("[HorizonFix] 物理客户端：仅启用 RandomThings 能量分配器渲染防护");
+            return;
+        }
         GraveTracker.get().init(event.getModConfigurationDirectory());
         GraveRecovery.get().init(event.getModConfigurationDirectory());
     }
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        if (isPhysicalClient()) {
+            return;
+        }
         registerGrave();
         registerGraveTracker();
         registerGraveRecovery();
@@ -92,6 +99,9 @@ public class HorizonFix {
 
     @Mod.EventHandler
     public void serverStarted(FMLServerStartedEvent event) {
+        if (isPhysicalClient()) {
+            return;
+        }
         try {
             StallKeepAlive.start();
         } catch (Throwable t) {
@@ -110,6 +120,9 @@ public class HorizonFix {
 
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
+        if (isPhysicalClient()) {
+            return;
+        }
         try {
             StallKeepAlive.stop();
         } catch (Throwable t) {
@@ -234,6 +247,9 @@ public class HorizonFix {
 
     @Mod.EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
+        if (isPhysicalClient()) {
+            return;
+        }
         registerKeepAliveCommand(event);
         if (!FixConfig.graveTrackerEnabled) return;
         try {
@@ -299,5 +315,14 @@ public class HorizonFix {
             MinecraftForge.EVENT_BUS.register(handler);
         }
         LOG.info("[HorizonFix] 无线红石补建已注册");
+    }
+
+    /** 物理客户端只负责 RandomThings 渲染防护，不注册任何服务端事件与命令。 */
+    private static boolean isPhysicalClient() {
+        try {
+            return FMLCommonHandler.instance().getSide().isClient();
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }

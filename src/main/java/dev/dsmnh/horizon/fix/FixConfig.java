@@ -155,6 +155,9 @@ public class FixConfig {
     /** EnderIO 物品导管在外部容器失效时跳过抽取，避免整条 tick 循环被空指针中断。 */
     public static boolean enderioConduitNpeGuard = true;
 
+    /** RandomThings 能量分配器渲染时对缺失的方块实体与朝向做判空（仅客户端生效）。 */
+    public static boolean randomThingsIconNpeGuard = true;
+
     /** 坠星爆炸跳过方块射线，只结算实体伤害与击退。 */
     public static boolean meteorFastExplosion = true;
 
@@ -473,6 +476,13 @@ public class FixConfig {
                             + "conduit connection after the block is replaced with a non-inventory tile entity, "
                             + "so the extraction path dereferenced a null inventory on every tick and the "
                             + "exception aborted the whole server tick loop.");
+            randomThingsIconNpeGuard = cfg.getBoolean(
+                    "enabled",
+                    "randomThingsIconNpe",
+                    randomThingsIconNpeGuard,
+                    "Client only: guard RandomThings BlockEnergyDistributor.getIcon against a missing tile "
+                            + "entity or an uninitialized facing field while chunk meshes are rebuilt. The guard "
+                            + "falls back to the side icon; the server side is not affected.");
             meteorFastExplosion = cfg.getBoolean(
                     "fastExplosion",
                     "meteor",
